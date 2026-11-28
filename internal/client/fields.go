@@ -164,14 +164,27 @@ func resolveUnion(schema Schema, defaults []*selection, paths [][]string, prefix
 		for _, tail := range groups[name] {
 			full = append(full, append([]string{name}, tail...))
 		}
-		placed := false
+		// Fragments that select the name by default merge safely; adding it to
+		// several others could send one response key with conflicting types.
+		var selected, declared []*selection
 		for _, f := range typed {
-			if _, known := schema[fragmentOn(f.head)].Fields[name]; known || findSelection(f.children, name) != nil {
-				byFragment[f] = append(byFragment[f], full...)
-				placed = true
+			if findSelection(f.children, name) != nil {
+				selected = append(selected, f)
+			} else if _, known := schema[fragmentOn(f.head)].Fields[name]; known {
+				declared = append(declared, f)
 			}
 		}
-		if placed {
+		targets := selected
+		if len(targets) == 0 {
+			if len(declared) > 1 {
+				return nil, fmt.Errorf("--fields: %q is on more than one member of the union, which --fields cannot select safely", prefix+name)
+			}
+			targets = declared
+		}
+		for _, f := range targets {
+			byFragment[f] = append(byFragment[f], full...)
+		}
+		if len(targets) > 0 {
 			continue
 		}
 		if !slices.Contains(availableNames(others), name) {
