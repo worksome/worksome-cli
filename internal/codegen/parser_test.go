@@ -1739,9 +1739,9 @@ type PaginatorInfo { count: Int! currentPage: Int! hasMorePages: Boolean! lastPa
 	}
 }
 
-// Paginated relations are offered on request rather than selected by default
-// (one server query per row each); union-typed nested fields are selected by
-// default, since they are a single object. Neither was reachable before.
+// Paginated relations are left out of the default selection (one server query
+// per row each) and recorded in the field schema for --fields; union-typed
+// nested fields are selected by default, since they are a single object.
 func TestPaginatedRelationsAreOptionalAndUnionsSelected(t *testing.T) {
 	schema := `
 type Query {
@@ -1771,7 +1771,9 @@ type ApprovalApprovable {
 }
 
 union Approvable = Hire
-type Hire { id: ID! number: String! status: String! }
+"A single-member union selects its member, not an interface the member implements."
+interface Ownable { id: ID! }
+type Hire implements Ownable { id: ID! number: String! status: String! }
 
 type UserPaginator { paginatorInfo: PaginatorInfo! data: [User!]! }
 type UserGroupPaginator { paginatorInfo: PaginatorInfo! data: [UserGroup!]! }
@@ -1808,13 +1810,27 @@ type PaginatorInfo {
 		if strings.Contains(op.SelectionSet, "users") {
 			t.Errorf("%s: the default selection must not include the paginated relation: %s", op.Name, op.SelectionSet)
 		}
-		want := "users { paginatorInfo { total } data { id name email } }"
-		if got := op.Optional["users"]; got != want {
-			t.Errorf("%s: Optional[users] = %q, want %q", op.Name, got, want)
+		if op.ItemType != "UserGroup" {
+			t.Errorf("%s: ItemType = %q, want UserGroup", op.Name, op.ItemType)
 		}
-		if _, ok := op.Optional["audits"]; ok {
-			t.Errorf("%s: a relation with a required argument cannot be offered", op.Name)
+	}
+
+	fields := map[string]SelectableField{}
+	for _, st := range parsed.Selectable {
+		if st.Name == "UserGroupPaginator" {
+			t.Error("paginator wrappers must not be selectable types")
 		}
+		if st.Name == "UserGroup" {
+			for _, f := range st.Fields {
+				fields[f.Name] = f
+			}
+		}
+	}
+	if got := fields["users"]; got != (SelectableField{Name: "users", Type: "User", Paginated: true}) {
+		t.Errorf("users = %+v, want a paginated relation of User", got)
+	}
+	if got := fields["audits"]; !got.NeedsArgs {
+		t.Errorf("audits = %+v, want NeedsArgs: its argument has no default", got)
 	}
 
 	approvals := byName["approval-approvables"]
@@ -1824,8 +1840,10 @@ type PaginatorInfo {
 	if want := "approvable { __typename ... on Hire { id number status } }"; !strings.Contains(approvals.ListQuery.SelectionSet, want) {
 		t.Errorf("union field should be selected by default; selection = %s", approvals.ListQuery.SelectionSet)
 	}
-	if approvals.ListQuery.Optional != nil {
-		t.Errorf("no paginated relations on ApprovalApprovable, Optional should be nil, got %v", approvals.ListQuery.Optional)
+	for _, st := range parsed.Selectable {
+		if st.Name == "Approvable" && (!st.Union || st.Nested != "__typename ... on Hire { id number status }") {
+			t.Errorf("Approvable = %+v, want a union selecting its members' safe fields", st)
+		}
 	}
 }
 
@@ -2322,31 +2340,52 @@ type PaginatorInfo {
 }
 `
 
-// billOperations returns the bills list and get operations.
-func billOperations(t *testing.T, overrides string) []*Operation {
+// parseBills parses fieldArgumentsSchema and returns the bills list and get
+// operations, and the selectable fields of Bill keyed by name.
+func parseBills(t *testing.T, overrides string) ([]*Operation, map[string]SelectableField) {
 	t.Helper()
 	parsed, err := parseWithOverrides(t, fieldArgumentsSchema, overrides)
 	if err != nil {
 		t.Fatalf("ParseSchema failed: %v", err)
 	}
+	var ops []*Operation
 	for i := range parsed.Resources {
 		r := &parsed.Resources[i]
 		if r.Name == "bills" && r.ListQuery != nil && r.GetQuery != nil {
-			return []*Operation{r.ListQuery, r.GetQuery}
+			ops = []*Operation{r.ListQuery, r.GetQuery}
 		}
 	}
-	t.Fatal("expected a bills resource with list and get")
-	return nil
+	if ops == nil {
+		t.Fatal("expected a bills resource with list and get")
+	}
+	fields := make(map[string]SelectableField)
+	for _, st := range parsed.Selectable {
+		if st.Name == "Bill" {
+			for _, f := range st.Fields {
+				fields[f.Name] = f
+			}
+		}
+	}
+	return ops, fields
+}
+
+// sentAs is how --fields writes an aliased field into the query.
+func sentAs(f SelectableField) string {
+	return f.Name + ": " + f.Field + "(" + f.Args + ")"
 }
 
 func TestFieldArgumentsOfferAFieldOnRequest(t *testing.T) {
-	for _, op := range billOperations(t, "") {
-		if strings.Contains(op.SelectionSet, "total(") || op.Optional["companyTotal"] != "" {
-			t.Fatalf("%s: baseline changed, a field with a required argument was selected: %s %v", op.Name, op.SelectionSet, op.Optional)
+	ops, fields := parseBills(t, "")
+	for _, op := range ops {
+		if strings.Contains(op.SelectionSet, "total(") {
+			t.Fatalf("%s: baseline changed, a field with a required argument was selected: %s", op.Name, op.SelectionSet)
 		}
 	}
+	if _, ok := fields["companyTotal"]; ok || !fields["total"].NeedsArgs {
+		t.Fatalf("baseline changed: companyTotal = %v, total = %+v", ok, fields["total"])
+	}
 
-	ops := billOperations(t, `
+	ops, fields = parseBills(t, `
 field_arguments:
   "Bill.total": { as: companyTotal, args: "accountType:   COMPANY" }
   "Bill.label": { as: prefixedLabel, args: 'prefix:  "A  B"' }
@@ -2354,23 +2393,30 @@ field_arguments:
   "Bill.within": { as: fromOne, args: "range: { from: 1 }" }
   "Bill.stamped": { as: newYear, args: 'at: "2026-01-01"' }
 `)
+	// Tidy between tokens, but a string value is sent exactly as written;
+	// constant lists, input objects and custom scalars are fine.
+	for name, want := range map[string]string{
+		"companyTotal":  "companyTotal: total(accountType: COMPANY)",
+		"prefixedLabel": `prefixedLabel: label(prefix: "A  B")`,
+		"twoTags":       `twoTags: tagged(names: ["A","B"])`,
+		"fromOne":       `fromOne: within(range: {from:1})`,
+		"newYear":       `newYear: stamped(at: "2026-01-01")`,
+	} {
+		f, ok := fields[name]
+		if !ok || f.NeedsArgs || f.Type != "" {
+			t.Errorf("field schema entry %s = %+v (present %v), want a selectable leaf", name, f, ok)
+			continue
+		}
+		if got := sentAs(f); got != want {
+			t.Errorf("%s is sent as %q, want %q", name, got, want)
+		}
+	}
+	// The real field still needs arguments --fields cannot pass.
+	if !fields["total"].NeedsArgs {
+		t.Errorf("total = %+v, want NeedsArgs", fields["total"])
+	}
+	// On request only: the arguments pick a view some callers are refused.
 	for _, op := range ops {
-		if got, want := op.Optional["companyTotal"], "companyTotal: total(accountType: COMPANY)"; got != want {
-			t.Errorf("%s: Optional[companyTotal] = %q, want %q", op.Name, got, want)
-		}
-		// Tidy between tokens, but a string value is sent exactly as written;
-		// constant lists, input objects and custom scalars are fine.
-		for name, want := range map[string]string{
-			"prefixedLabel": `prefixedLabel: label(prefix: "A  B")`,
-			"twoTags":       `twoTags: tagged(names: ["A","B"])`,
-			"fromOne":       `fromOne: within(range: {from:1})`,
-			"newYear":       `newYear: stamped(at: "2026-01-01")`,
-		} {
-			if got := op.Optional[name]; got != want {
-				t.Errorf("%s: Optional[%s] = %q, want %q", op.Name, name, got, want)
-			}
-		}
-		// On request only: the arguments pick a view some callers are refused.
 		if strings.Contains(op.SelectionSet, "total(") || strings.Contains(op.SelectionSet, "companyTotal") {
 			t.Errorf("%s: a field_arguments entry joined the default selection: %s", op.Name, op.SelectionSet)
 		}
