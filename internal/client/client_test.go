@@ -1018,3 +1018,191 @@ func TestSetIdentityHeaders(t *testing.T) {
 		t.Errorf("client-version header set for a versionless agent")
 	}
 }
+
+// A mutation that may have reached the server is sent once and tells the caller to re-read.
+func TestExecute_NeverRetriesMutations(t *testing.T) {
+	var attempts atomic.Int32
+	srv := newTestServer(func(w http.ResponseWriter, _ *http.Request) {
+		attempts.Add(1)
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("server does not support hijacking")
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Fatalf("hijack failed: %v", err)
+		}
+		_ = conn.Close()
+	})
+	defer srv.Close()
+
+	c := New(srv.URL, "token", WithHTTPClient(&http.Client{Timeout: 2 * time.Second}))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	err := c.Execute(ctx, `mutation ApprovePaymentRequest($input: ApproveInput!) { approve(input: $input) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("mutation was sent %d times, want exactly 1", got)
+	}
+	if !strings.Contains(err.Error(), "may have applied") || !strings.Contains(err.Error(), "read the record") {
+		t.Errorf("error should tell the caller to re-read before retrying, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "attempts") {
+		t.Errorf("a single send must not be reported as an exhausted retry, got: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("no backoff should be spent on a mutation, took %s", elapsed)
+	}
+}
+
+// A mutation that never left the client is sent once and says it was not sent.
+func TestExecute_MutationNotSentOnDialFailure(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	closedAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	tests := []struct {
+		name string
+		dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	}{
+		{
+			name: "connection refused",
+			dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, closedAddr)
+			},
+		},
+		{
+			name: "dns failure",
+			dial: func(_ context.Context, _, addr string) (net.Conn, error) {
+				return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: addr, IsNotFound: true}}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var dials atomic.Int32
+			transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				dials.Add(1)
+				return tt.dial(ctx, network, addr)
+			}}
+			c := New("http://api.example.test/graphql", "token", WithHTTPClient(&http.Client{Transport: transport, Timeout: 2 * time.Second}))
+
+			start := time.Now()
+			err := c.Execute(context.Background(), `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := dials.Load(); got != 1 {
+				t.Fatalf("mutation was attempted %d times, want exactly 1", got)
+			}
+			if !strings.Contains(err.Error(), "mutation not sent") {
+				t.Errorf("error should say the mutation was not sent, got: %v", err)
+			}
+			if strings.Contains(err.Error(), "may have applied") {
+				t.Errorf("error must not claim an unsent mutation may have applied, got: %v", err)
+			}
+			if elapsed := time.Since(start); elapsed > time.Second {
+				t.Errorf("no backoff should be spent on a mutation, took %s", elapsed)
+			}
+		})
+	}
+}
+
+func TestExecute_MutationNotSentOnRequestBuildFailure(t *testing.T) {
+	c := New("http://[::1/graphql", "token")
+	err := c.Execute(context.Background(), `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "mutation not sent") || !strings.Contains(err.Error(), "creating request") {
+		t.Errorf("error should say the mutation was not sent, got: %v", err)
+	}
+}
+
+// A dial failure on a redirect hop comes after the first request was sent, so it may have applied.
+func TestExecute_MutationRedirectDialFailureMayHaveApplied(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	closedAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	var attempts atomic.Int32
+	srv := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		http.Redirect(w, r, "http://"+closedAddr+"/done", http.StatusSeeOther)
+	})
+	defer srv.Close()
+
+	c := New(srv.URL, "token")
+	err = c.Execute(context.Background(), `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("mutation was sent %d times, want exactly 1", got)
+	}
+	if !strings.Contains(err.Error(), "may have applied") || strings.Contains(err.Error(), "mutation not sent") {
+		t.Errorf("error should tell the caller to re-read before retrying, got: %v", err)
+	}
+}
+
+// A mutation cancelled while waiting for the reply may have applied.
+func TestExecute_MutationCancelledAfterSendMayHaveApplied(t *testing.T) {
+	sent := make(chan struct{})
+	release := make(chan struct{})
+	srv := newTestServer(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		close(sent)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+	defer srv.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-sent
+		cancel()
+	}()
+
+	c := New(srv.URL, "token")
+	err := c.Execute(ctx, `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "request cancelled") || !strings.Contains(err.Error(), "may have applied") {
+		t.Errorf("error should tell the caller to re-read before retrying, got: %v", err)
+	}
+}
+
+func TestExecute_MutationCancelledBeforeConnectionNotSent(t *testing.T) {
+	var hits atomic.Int32
+	srv := newTestServer(func(_ http.ResponseWriter, _ *http.Request) { hits.Add(1) })
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	c := New(srv.URL, "token")
+	err := c.Execute(ctx, `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("server received %d requests, want 0", got)
+	}
+	if !strings.Contains(err.Error(), "request cancelled") || strings.Contains(err.Error(), "may have applied") {
+		t.Errorf("a mutation cancelled before connecting must not be reported as possibly applied, got: %v", err)
+	}
+}

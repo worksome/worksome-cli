@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -335,13 +338,23 @@ func (c *Client) Execute(ctx context.Context, query string, variables map[string
 		log.Printf("[graphql] --> POST %s\n%s", c.endpoint, string(payload))
 	}
 
+	// A mutation that got no response may have been applied, so it is never retried.
+	isMutation := !isQuery(query)
+	attempts := maxRetries
+	if isMutation {
+		attempts = 1
+	}
+
 	var lastErr error
-	for attempt := range maxRetries {
+	for attempt := range attempts {
 		var respBody []byte
 		respBody, lastErr = c.doRequest(ctx, payload)
 		if lastErr != nil {
 			// Don't retry non-transient errors (HTTP status codes, context cancellation).
 			if ctx.Err() != nil {
+				if isMutation && !requestNotSent(lastErr) {
+					return fmt.Errorf("request cancelled (%w); the server may have applied the mutation — read the record before retrying", ctx.Err())
+				}
 				return fmt.Errorf("request cancelled: %w", ctx.Err())
 			}
 			var he *httpError
@@ -353,6 +366,12 @@ func (c *Client) Execute(ctx context.Context, query string, variables map[string
 			var cve *tls.CertificateVerificationError
 			if errors.As(lastErr, &cve) {
 				return lastErr
+			}
+			if isMutation {
+				if requestNotSent(lastErr) {
+					return fmt.Errorf("mutation not sent (%w); the server never received it", lastErr)
+				}
+				return fmt.Errorf("mutation sent but no response received (%w); the server may have applied it — read the record before retrying", lastErr)
 			}
 			if c.verbose {
 				log.Printf("[graphql] attempt %d/%d failed: %v", attempt+1, maxRetries, lastErr)
@@ -405,6 +424,39 @@ func (c *Client) Execute(ctx context.Context, query string, variables map[string
 	}
 
 	return fmt.Errorf("request failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+// errCreatingRequest marks a failure to build the HTTP request, before anything is sent.
+var errCreatingRequest = errors.New("creating request")
+
+// sentError marks a transport failure after a connection was obtained, such as a failed redirect hop.
+type sentError struct{ err error }
+
+func (e *sentError) Error() string { return e.err.Error() }
+func (e *sentError) Unwrap() error { return e.err }
+
+// notSentError marks a transport failure before any connection was obtained, so nothing was written.
+type notSentError struct{ err error }
+
+func (e *notSentError) Error() string { return e.err.Error() }
+func (e *notSentError) Unwrap() error { return e.err }
+
+// requestNotSent reports whether err happened before the request could reach the server.
+func requestNotSent(err error) bool {
+	var se *sentError
+	if errors.As(err, &se) {
+		return false
+	}
+	var nse *notSentError
+	if errors.Is(err, errCreatingRequest) || errors.As(err, &nse) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 // httpError is a non-retryable error indicating an unexpected HTTP status code.
@@ -473,15 +525,25 @@ func clientNameVersion(userAgent string) (name, version string) {
 func (c *Client) doRequest(ctx context.Context, payload []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
+		return nil, fmt.Errorf("%w: %w", errCreatingRequest, err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	SetIdentityHeaders(req, c.userAgent)
 
+	var gotConn atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+	}))
+
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		if gotConn.Load() {
+			err = &sentError{err: err}
+		} else {
+			err = &notSentError{err: err}
+		}
 		return nil, fmt.Errorf("sending request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
