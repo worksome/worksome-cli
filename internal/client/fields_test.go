@@ -161,6 +161,55 @@ func TestSelectFields_FourLevelsIsAllowed(t *testing.T) {
 
 // A type the schema does not describe keeps the old behaviour: only the
 // default selection can be narrowed.
+// A union result is read through its typed fragments, so --fields can add a
+// field of the fragment's type that the default leaves out.
+func TestSelectFields_UnionRootAddsFieldsThroughFragments(t *testing.T) {
+	const query = `query Factor($id: ID!) {
+	factor(id: $id) { __typename ... on Meta { id name worker { id name } } }
+}`
+	schema := Schema{
+		"Factor": {Nested: "__typename ... on Meta { id }"},
+		"Meta":   {Fields: map[string]FieldInfo{"id": {}, "name": {}, "worker": {Type: "Worker"}}},
+		"Worker": testSchema["Worker"],
+	}
+	got, err := selectFields(query, schema, "Factor", []string{"id", "worker.email", "__typename"})
+	if err != nil {
+		t.Fatalf("selectFields() error = %v", err)
+	}
+	if want := "factor(id: $id) { __typename ... on Meta { id worker { email } } }"; !strings.Contains(got, want) {
+		t.Errorf("selectFields() = %s\nwant it to contain %s", got, want)
+	}
+	_, err = selectFields(query, schema, "Factor", []string{"owner"})
+	if err == nil || !strings.Contains(err.Error(), `unknown field "owner" (available: __typename, id, name, worker)`) {
+		t.Errorf("selectFields(owner) error = %v, want the fragment's fields listed", err)
+	}
+}
+
+// A name the default leaves out and two members declare could merge into one
+// response key with conflicting types, so it is refused; a name the default
+// already selects on both stays selectable.
+func TestSelectFields_UnionFieldOnSeveralMembers(t *testing.T) {
+	const query = `query Item($id: ID!) {
+	item(id: $id) { __typename ... on Sms { id } ... on Totp { id } }
+}`
+	schema := Schema{
+		"Item": {Nested: "__typename"},
+		"Sms":  {Fields: map[string]FieldInfo{"id": {}, "secret": {}, "phone": {}}},
+		"Totp": {Fields: map[string]FieldInfo{"id": {}, "secret": {}}},
+	}
+	_, err := selectFields(query, schema, "Item", []string{"secret"})
+	if err == nil || !strings.Contains(err.Error(), `"secret" is on more than one member of the union`) {
+		t.Errorf("selectFields(secret) error = %v, want it refused", err)
+	}
+	got, err := selectFields(query, schema, "Item", []string{"id", "phone"})
+	if err != nil {
+		t.Fatalf("selectFields(id, phone) error = %v", err)
+	}
+	if want := "item(id: $id) { ... on Sms { id phone } ... on Totp { id } }"; !strings.Contains(got, want) {
+		t.Errorf("selectFields() = %s\nwant it to contain %s", got, want)
+	}
+}
+
 func TestSelectFields_FallsBackToPruning(t *testing.T) {
 	for _, typeName := range []string{"", "Approvable", "Missing"} {
 		got, err := selectFields(timesheetsQuery, testSchema, typeName, []string{"worker.name"})
