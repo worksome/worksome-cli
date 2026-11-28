@@ -152,6 +152,33 @@ func assertValidQuery(t *testing.T, query string) {
 	}
 }
 
+// multiFactor returns a union: a nested contact field left out of the default
+// is still reachable through the union's interface fragment.
+func TestMultiFactorOwnerEmailThroughUnion(t *testing.T) {
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decoding request: %v", err)
+		}
+		sent = req.Query
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"multiFactor":null}}`))
+	}))
+	defer srv.Close()
+
+	q := NewQuerier(client.New(srv.URL, "token", client.WithFields([]string{"id", "owner.email"})))
+	if _, err := q.MultiFactor(context.Background(), map[string]any{"id": "1"}); err != nil {
+		t.Fatalf("MultiFactor() error = %v", err)
+	}
+	if want := "... on HasMultiFactorMetadata { id owner { email } }"; !strings.Contains(sent, want) {
+		t.Errorf("wire query = %s\nwant it to contain %s", sent, want)
+	}
+	assertValidQuery(t, sent)
+}
+
 func TestTimesheetsUnknownFieldListsValidFields(t *testing.T) {
 	q := NewQuerier(client.New("http://127.0.0.1:1", "token", client.WithFields([]string{"registrations.hours"})))
 	_, err := q.Timesheets(context.Background(), map[string]any{"first": 10})

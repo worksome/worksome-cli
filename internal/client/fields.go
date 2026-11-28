@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -47,14 +48,13 @@ const paginatorInfoType = "PaginatorInfo"
 // at typeName: the items of a paginated result, or the root object. Fields the
 // default query already selects keep their default shape; any other field on
 // the type is added. Queries it cannot handle (unparseable, more than one root
-// field, a union or unknown root type) fall back to pruneQuery.
+// field, an unknown root type) fall back to pruneQuery.
 func selectFields(query string, schema Schema, typeName string, fields []string) (string, error) {
 	paths, err := parseFieldPaths(fields)
 	if err != nil || len(paths) == 0 {
 		return query, err
 	}
-	info, ok := schema[typeName]
-	if !ok || info.Fields == nil {
+	if _, ok := schema[typeName]; !ok {
 		return pruneQuery(query, fields)
 	}
 	shape, ok := parseOperation(query)
@@ -76,8 +76,7 @@ func selectFields(query string, schema Schema, typeName string, fields []string)
 func resolveFields(schema Schema, defaults []*selection, typeName string, paths [][]string, prefix string, depth int, inPage bool) ([]*selection, error) {
 	info := schema[typeName]
 	if info.Fields == nil {
-		// A union: its members are only reachable through the default fragments.
-		return pruneSelections(defaults, paths, prefix)
+		return resolveUnion(schema, defaults, paths, prefix, depth, inPage)
 	}
 
 	order, groups := groupPaths(paths)
@@ -139,6 +138,78 @@ func resolveFields(schema Schema, defaults []*selection, typeName string, paths 
 		kept = append(kept, node)
 	}
 	return kept, nil
+}
+
+// resolveUnion selects paths on a union through the default selection's inline
+// fragments. A fragment on a type the schema describes may also add that
+// type's fields; anything else is only narrowed.
+func resolveUnion(schema Schema, defaults []*selection, paths [][]string, prefix string, depth int, inPage bool) ([]*selection, error) {
+	var typed, others []*selection
+	for _, s := range defaults {
+		if s.key == "" && schema[fragmentOn(s.head)].Fields != nil {
+			typed = append(typed, s)
+		} else {
+			others = append(others, s)
+		}
+	}
+	if len(typed) == 0 {
+		return pruneSelections(defaults, paths, prefix)
+	}
+
+	order, groups := groupPaths(paths)
+	byFragment := make(map[*selection][][]string, len(typed))
+	var rest [][]string
+	for _, name := range order {
+		var full [][]string
+		for _, tail := range groups[name] {
+			full = append(full, append([]string{name}, tail...))
+		}
+		placed := false
+		for _, f := range typed {
+			if _, known := schema[fragmentOn(f.head)].Fields[name]; known || findSelection(f.children, name) != nil {
+				byFragment[f] = append(byFragment[f], full...)
+				placed = true
+			}
+		}
+		if placed {
+			continue
+		}
+		if !slices.Contains(availableNames(others), name) {
+			names := availableNames(others)
+			for _, f := range typed {
+				names = append(names, fieldNames(schema[fragmentOn(f.head)])...)
+			}
+			sort.Strings(names)
+			return nil, fmt.Errorf("--fields: unknown field %q (available: %s)", prefix+name, formatAvailable(slices.Compact(names)))
+		}
+		rest = append(rest, full...)
+	}
+
+	var kept []*selection
+	if len(rest) > 0 {
+		pruned, err := pruneSelections(others, rest, prefix)
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, pruned...)
+	}
+	for _, f := range typed {
+		if len(byFragment[f]) == 0 {
+			continue
+		}
+		children, err := resolveFields(schema, f.children, fragmentOn(f.head), byFragment[f], prefix, depth, inPage)
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, &selection{head: f.head, children: children})
+	}
+	return kept, nil
+}
+
+// fragmentOn is the type an inline fragment head ("... on Hire") names.
+func fragmentOn(head string) string {
+	after, _ := strings.CutPrefix(strings.TrimSpace(head), "... on ")
+	return strings.TrimSpace(after)
 }
 
 // resolveObject selects tails on an object, interface or union field. A tail

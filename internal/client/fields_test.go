@@ -161,6 +161,30 @@ func TestSelectFields_FourLevelsIsAllowed(t *testing.T) {
 
 // A type the schema does not describe keeps the old behaviour: only the
 // default selection can be narrowed.
+// A union result is read through its typed fragments, so --fields can add a
+// field of the fragment's type that the default leaves out.
+func TestSelectFields_UnionRootAddsFieldsThroughFragments(t *testing.T) {
+	const query = `query Factor($id: ID!) {
+	factor(id: $id) { __typename ... on Meta { id name worker { id name } } }
+}`
+	schema := Schema{
+		"Factor": {Nested: "__typename ... on Meta { id }"},
+		"Meta":   {Fields: map[string]FieldInfo{"id": {}, "name": {}, "worker": {Type: "Worker"}}},
+		"Worker": testSchema["Worker"],
+	}
+	got, err := selectFields(query, schema, "Factor", []string{"id", "worker.email", "__typename"})
+	if err != nil {
+		t.Fatalf("selectFields() error = %v", err)
+	}
+	if want := "factor(id: $id) { __typename ... on Meta { id worker { email } } }"; !strings.Contains(got, want) {
+		t.Errorf("selectFields() = %s\nwant it to contain %s", got, want)
+	}
+	_, err = selectFields(query, schema, "Factor", []string{"owner"})
+	if err == nil || !strings.Contains(err.Error(), `unknown field "owner" (available: __typename, id, name, worker)`) {
+		t.Errorf("selectFields(owner) error = %v, want the fragment's fields listed", err)
+	}
+}
+
 func TestSelectFields_FallsBackToPruning(t *testing.T) {
 	for _, typeName := range []string{"", "Approvable", "Missing"} {
 		got, err := selectFields(timesheetsQuery, testSchema, typeName, []string{"worker.name"})
