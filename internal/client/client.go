@@ -435,13 +435,20 @@ type sentError struct{ err error }
 func (e *sentError) Error() string { return e.err.Error() }
 func (e *sentError) Unwrap() error { return e.err }
 
+// notSentError marks a transport failure before any connection was obtained, so nothing was written.
+type notSentError struct{ err error }
+
+func (e *notSentError) Error() string { return e.err.Error() }
+func (e *notSentError) Unwrap() error { return e.err }
+
 // requestNotSent reports whether err happened before the request could reach the server.
 func requestNotSent(err error) bool {
 	var se *sentError
 	if errors.As(err, &se) {
 		return false
 	}
-	if errors.Is(err, errCreatingRequest) {
+	var nse *notSentError
+	if errors.Is(err, errCreatingRequest) || errors.As(err, &nse) {
 		return true
 	}
 	var dnsErr *net.DNSError
@@ -534,6 +541,8 @@ func (c *Client) doRequest(ctx context.Context, payload []byte) ([]byte, error) 
 	if err != nil {
 		if gotConn.Load() {
 			err = &sentError{err: err}
+		} else {
+			err = &notSentError{err: err}
 		}
 		return nil, fmt.Errorf("sending request: %w", err)
 	}

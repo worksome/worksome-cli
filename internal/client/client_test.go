@@ -1185,3 +1185,24 @@ func TestExecute_MutationCancelledAfterSendMayHaveApplied(t *testing.T) {
 		t.Errorf("error should tell the caller to re-read before retrying, got: %v", err)
 	}
 }
+
+func TestExecute_MutationCancelledBeforeConnectionNotSent(t *testing.T) {
+	var hits atomic.Int32
+	srv := newTestServer(func(_ http.ResponseWriter, _ *http.Request) { hits.Add(1) })
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	c := New(srv.URL, "token")
+	err := c.Execute(ctx, `mutation { approve(input: {id: "1"}) { id } }`, nil, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("server received %d requests, want 0", got)
+	}
+	if !strings.Contains(err.Error(), "request cancelled") || strings.Contains(err.Error(), "may have applied") {
+		t.Errorf("a mutation cancelled before connecting must not be reported as possibly applied, got: %v", err)
+	}
+}
