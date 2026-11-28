@@ -198,7 +198,7 @@ func TestPlanNestedPages_SkipsMutationsAndFlatQueries(t *testing.T) {
 		listQuery,
 		"not graphql",
 	} {
-		if plan := planNestedPages(q); plan != nil {
+		if plan := planNestedPages(q, nil, ""); plan != nil {
 			t.Errorf("planNestedPages(%q) = %q, want nil", q, plan.query)
 		}
 	}
@@ -238,5 +238,160 @@ func TestExecute_NestedListOfARowWithoutIDIsReported(t *testing.T) {
 	}
 	if want := "timesheets.data[0].registrations: only 1 of 150 items were fetched, because its row has no id"; !strings.Contains(warn.String(), want) {
 		t.Errorf("warning = %q, want %q", warn.String(), want)
+	}
+}
+
+var nestedSchema = Schema{
+	"Timesheet":             {Fields: map[string]FieldInfo{"id": {}, "registrations": {Type: "TimesheetRegistration", Paginated: true}}, Get: "timesheet"},
+	"TimesheetRegistration": {Fields: map[string]FieldInfo{"date": {}}},
+}
+
+var rowPage = regexp.MustCompile(`(row\d+): timesheet\(id: "(\d+)"\) \{ registrations\(first: (\d+), page: (\d+)\)`)
+
+// rowServer serves timesheets list pages, and the row-by-row follow-ups,
+// from per-row registration counts; row i has id i. Each list page holds
+// pageRows rows, chosen by the page variable. fail makes a request fail.
+func rowServer(t *testing.T, counts []int, pageRows int, fail func(query string) bool) (*httptest.Server, *[]string) {
+	t.Helper()
+	var queries []string
+	registrations := func(row, first, page int, more bool) map[string]any {
+		var items []any
+		for j := (page - 1) * first; j < counts[row] && j < page*first; j++ {
+			items = append(items, map[string]any{"date": fmt.Sprintf("d%d", j)})
+		}
+		if items == nil {
+			items = []any{}
+		}
+		info := map[string]any{"total": counts[row]}
+		if more {
+			info["hasMorePages"] = page*first < counts[row]
+		}
+		return map[string]any{"paginatorInfo": info, "data": items}
+	}
+	srv := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		var body graphqlRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request: %v", err)
+		}
+		queries = append(queries, body.Query)
+		w.Header().Set("Content-Type", "application/json")
+		if fail != nil && fail(body.Query) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		more := strings.Contains(body.Query, "hasMorePages")
+		data := map[string]any{}
+		if matches := rowPage.FindAllStringSubmatch(body.Query, -1); matches != nil {
+			for _, m := range matches {
+				row, _ := strconv.Atoi(m[2])
+				first, _ := strconv.Atoi(m[3])
+				page, _ := strconv.Atoi(m[4])
+				data[m[1]] = map[string]any{"registrations": registrations(row, first, page, more)}
+			}
+		} else {
+			outer := 1
+			if p, ok := body.Variables["page"].(float64); ok {
+				outer = int(p)
+			}
+			var rows []any
+			for i := (outer - 1) * pageRows; i < len(counts) && i < outer*pageRows; i++ {
+				rows = append(rows, map[string]any{"id": strconv.Itoa(i), "registrations": registrations(i, nestedPageSize, 1, more)})
+			}
+			data["timesheets"] = map[string]any{"paginatorInfo": map[string]any{"hasMorePages": outer*pageRows < len(counts), "total": len(counts)}, "data": rows}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
+	return srv, &queries
+}
+
+// One long row among many short ones: follow-ups ask for that row alone,
+// through its get query, instead of re-sending the whole page.
+func TestExecuteFor_PagesOnlyTheIncompleteRow(t *testing.T) {
+	counts := make([]int, 100)
+	for i := range counts {
+		counts[i] = 3
+	}
+	counts[42] = 1000
+	srv, queries := rowServer(t, counts, len(counts), nil)
+	defer srv.Close()
+	var warn bytes.Buffer
+	c := New(srv.URL, "token", WithWarnWriter(&warn))
+	var result map[string]any
+	if err := c.ExecuteFor(context.Background(), nestedQuery, nestedSchema, "Timesheet", nil, &result); err != nil {
+		t.Fatalf("ExecuteFor() error = %v", err)
+	}
+	dates := registrationDates(t, result)
+	if len(dates[42]) != 1000 || len(dates[0]) != 3 || dates[42][999] != "d999" {
+		t.Fatalf("registrations = %d (row 42), %d (row 0), want 1000 and 3", len(dates[42]), len(dates[0]))
+	}
+	if len(*queries) != 10 {
+		t.Errorf("sent %d requests, want 10 (the page and 9 follow-ups)", len(*queries))
+	}
+	for _, q := range (*queries)[1:] {
+		if strings.Contains(q, "timesheets(") || !strings.Contains(q, `row0: timesheet(id: "42") { registrations(first: 100, page: `) || strings.Contains(q, "row1:") {
+			t.Fatalf("follow-up = %s, want row 42 alone", q)
+		}
+	}
+	if warn.Len() != 0 {
+		t.Errorf("unexpected warning: %s", warn.String())
+	}
+}
+
+// --all fetches each page through the same client, so the follow-up budget
+// covers the whole command, not each page.
+func TestExecuteFor_FollowUpBudgetSpansPages(t *testing.T) {
+	counts := []int{350, 350, 350, 350}
+	srv, queries := rowServer(t, counts, 1, nil)
+	defer srv.Close()
+	var warn bytes.Buffer
+	c := New(srv.URL, "token", WithWarnWriter(&warn))
+	c.nestedLimit = 5
+	for page := 1; page <= len(counts); page++ {
+		if err := c.ExecuteFor(context.Background(), nestedQuery, nestedSchema, "Timesheet", map[string]any{"page": page}, nil); err != nil {
+			t.Fatalf("ExecuteFor(page %d) error = %v", page, err)
+		}
+	}
+	// Each row needs 3 follow-ups: page 1 completes, page 2 is cut when the
+	// budget runs out, pages 3 and 4 get none.
+	if want := len(counts) + 5; len(*queries) != want {
+		t.Errorf("sent %d requests, want %d", len(*queries), want)
+	}
+	for _, want := range []string{
+		"warning: timesheets.data[0].registrations: only 300 of 350 items were fetched, because the CLI stops after 5 follow-up requests in one command",
+		"warning: timesheets.data[0].registrations: only 100 of 350 items were fetched, because the CLI stops after 5 follow-up requests in one command",
+	} {
+		if !strings.Contains(warn.String(), want) {
+			t.Errorf("warning = %q, want %q", warn.String(), want)
+		}
+	}
+}
+
+// A failed follow-up keeps what was fetched and warns instead of failing the
+// command.
+func TestExecuteFor_FailedFollowUpKeepsFetchedPages(t *testing.T) {
+	srv, _ := rowServer(t, []int{250, 2}, 2, func(q string) bool { return strings.Contains(q, "page: 3") })
+	defer srv.Close()
+	var warn bytes.Buffer
+	c := New(srv.URL, "token", WithWarnWriter(&warn))
+	var result map[string]any
+	if err := c.ExecuteFor(context.Background(), nestedQuery, nestedSchema, "Timesheet", nil, &result); err != nil {
+		t.Fatalf("ExecuteFor() error = %v, want the fetched data with a warning", err)
+	}
+	if got := len(registrationDates(t, result)[0]); got != 200 {
+		t.Errorf("registrations = %d, want the 200 fetched before the failure", got)
+	}
+	if want := "warning: timesheets.data[0].registrations: only 200 of 250 items were fetched, because a follow-up request failed"; !strings.Contains(warn.String(), want) {
+		t.Errorf("warning = %q, want %q", warn.String(), want)
+	}
+}
+
+func TestNestedRowQueries(t *testing.T) {
+	got := NestedRowQueries(nestedQuery, nestedSchema, "Timesheet")
+	want := `query NestedPage { row0: timesheet(id: "1") { registrations(first: 100, page: 2) { paginatorInfo { total hasMorePages } data { date } } } }`
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("NestedRowQueries() = %q, want [%q]", got, want)
+	}
+	if got := NestedRowQueries(nestedQuery, nil, ""); got != nil {
+		t.Errorf("NestedRowQueries() without a schema = %q, want none", got)
 	}
 }

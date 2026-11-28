@@ -118,6 +118,9 @@ var FieldSchema = client.Schema{
 		},
 		{{- end}}
 		Nested: {{printf "%q" .Nested}},
+		{{- if .Get}}
+		Get: {{printf "%q" .Get}},
+		{{- end}}
 	},
 {{- end}}
 }

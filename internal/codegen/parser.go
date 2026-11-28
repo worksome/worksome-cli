@@ -1898,12 +1898,43 @@ func (p *parser) buildSelectable() []SelectableType {
 				sf.Type = inner
 			}
 			st.Fields = append(st.Fields, sf)
+			if sf.Paginated && st.Get == "" {
+				st.Get = p.getByID(name)
+			}
 		}
 		st.Fields = append(st.Fields, p.fieldArgumentFields(name)...)
 		out = append(out, st)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// getByID returns the root query field that takes only `id: ID!` (other
+// arguments optional) and returns one typeName, or "" when there is none.
+func (p *parser) getByID(typeName string) string {
+	if p.doc.Query == nil {
+		return ""
+	}
+	var found []string
+	for _, f := range p.doc.Query.Fields {
+		id := f.Arguments.ForName("id")
+		if f.Type.Elem != nil || f.Type.NamedType != typeName || id == nil || id.Type.String() != "ID!" {
+			continue
+		}
+		if p.missingArgumentsProblem(f, map[string]bool{"id": true}) == "" {
+			found = append(found, f.Name)
+		}
+	}
+	sort.Strings(found)
+	for _, name := range found {
+		if strings.EqualFold(name, typeName) {
+			return name
+		}
+	}
+	if len(found) > 0 {
+		return found[0]
+	}
+	return ""
 }
 
 // defaultNested is what --fields selects on def when a path names it without

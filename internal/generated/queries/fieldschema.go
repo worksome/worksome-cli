@@ -148,6 +148,7 @@ var FieldSchema = client.Schema{
 			"items":              {Type: "BatchItem", Paginated: true},
 		},
 		Nested: "id name type createdAt updatedAt",
+		Get:    "batch",
 	},
 	"BatchItem": {
 		Nested: "__typename ... on PaymentRequest { id startDate endDate currency completedAt status } ... on Invoice { id currency updatedAt } ... on Timesheet { id startDate endDate }",
@@ -360,6 +361,7 @@ var FieldSchema = client.Schema{
 			"staffingAgencies":            {Type: "CompanyRecruiter", Paginated: true},
 		},
 		Nested: "id name currency market avatar",
+		Get:    "company",
 	},
 	"CompanyRecruiter": {
 		Fields: map[string]client.FieldInfo{
@@ -390,6 +392,7 @@ var FieldSchema = client.Schema{
 			"notes":                        {Type: "Note", Paginated: true},
 		},
 		Nested: "id status",
+		Get:    "companyRecruiter",
 	},
 	"CompanySettings": {
 		Fields: map[string]client.FieldInfo{
@@ -426,6 +429,7 @@ var FieldSchema = client.Schema{
 			"firstHireStartedAt":                  {},
 		},
 		Nested: "id createdAt",
+		Get:    "companySupplier",
 	},
 	"CompanyTeamMember": {
 		Fields: map[string]client.FieldInfo{
@@ -611,6 +615,7 @@ var FieldSchema = client.Schema{
 			"milestoneDetails":      {Type: "MilestoneDetail", Paginated: true},
 		},
 		Nested: "id status startDate endDate currency createdAt",
+		Get:    "contract",
 	},
 	"ContractDocument": {
 		Fields: map[string]client.FieldInfo{
@@ -638,6 +643,7 @@ var FieldSchema = client.Schema{
 			"participants":    {Type: "Participant", Paginated: true},
 		},
 		Nested: "id subject url createdAt",
+		Get:    "conversation",
 	},
 	"Country": {
 		Fields: map[string]client.FieldInfo{
@@ -847,6 +853,7 @@ var FieldSchema = client.Schema{
 			"employmentCosts":  {Type: "EmploymentCost", Paginated: true},
 		},
 		Nested: "id status startDate endDate createdAt updatedAt",
+		Get:    "employment",
 	},
 	"EmploymentCost": {
 		Fields: map[string]client.FieldInfo{
@@ -1075,6 +1082,7 @@ var FieldSchema = client.Schema{
 			"approvals":                      {Type: "Approval", Paginated: true},
 		},
 		Nested: "id number title createdAt updatedAt startDate endDate currency status",
+		Get:    "hire",
 	},
 	"HireInvitation": {
 		Fields: map[string]client.FieldInfo{
@@ -1252,6 +1260,7 @@ var FieldSchema = client.Schema{
 			"jobCandidates":                  {Type: "JobCandidate", Paginated: true},
 		},
 		Nested: "id number name description market status currency startDate endDate completed url createdAt updatedAt",
+		Get:    "job",
 	},
 	"JobCandidate": {
 		Fields: map[string]client.FieldInfo{
@@ -1380,6 +1389,7 @@ var FieldSchema = client.Schema{
 			"paymentRequests":     {Type: "PaymentRequest", Paginated: true},
 		},
 		Nested: "id name status",
+		Get:    "milestone",
 	},
 	"MilestoneDetail": {
 		Fields: map[string]client.FieldInfo{
@@ -1434,6 +1444,7 @@ var FieldSchema = client.Schema{
 			"divisions": {Type: "Company", Paginated: true},
 		},
 		Nested: "id name market avatar",
+		Get:    "organisation",
 	},
 	"Overtime": {
 		Fields: map[string]client.FieldInfo{
@@ -1602,6 +1613,7 @@ var FieldSchema = client.Schema{
 			"companyServiceAmount":     {Field: "serviceAmount", Args: "accountType: COMPANY"},
 		},
 		Nested: "id number startDate endDate currency completedAt status",
+		Get:    "paymentRequest",
 	},
 	"PaymentRequestPeriod": {
 		Fields: map[string]client.FieldInfo{
@@ -1639,6 +1651,7 @@ var FieldSchema = client.Schema{
 			"jobs":               {Type: "Job", Paginated: true},
 		},
 		Nested: "id name description currency endDate",
+		Get:    "project",
 	},
 	"RateCardBand": {
 		Fields: map[string]client.FieldInfo{
@@ -1675,6 +1688,7 @@ var FieldSchema = client.Schema{
 			"teamMembersAndOwners": {Type: "User", Paginated: true},
 		},
 		Nested: "id name initials avatar",
+		Get:    "recruiter",
 	},
 	"RecruiterCandidate": {
 		Fields: map[string]client.FieldInfo{
@@ -1694,6 +1708,7 @@ var FieldSchema = client.Schema{
 			"files":             {Type: "File", Paginated: true},
 		},
 		Nested: "id status state",
+		Get:    "recruiterCandidate",
 	},
 	"RecruiterStatusValue": {
 		Fields: map[string]client.FieldInfo{
@@ -1760,6 +1775,7 @@ var FieldSchema = client.Schema{
 			"files":    {Type: "File", Paginated: true},
 		},
 		Nested: "id status",
+		Get:    "supplierCandidate",
 	},
 	"SupplierClient": {
 		Fields: map[string]client.FieldInfo{
@@ -1823,6 +1839,7 @@ var FieldSchema = client.Schema{
 			"overtimes":       {Type: "Overtime", Paginated: true},
 		},
 		Nested: "id startDate endDate createdAt",
+		Get:    "timesheet",
 	},
 	"TimesheetBlockingReason": {
 		Fields: map[string]client.FieldInfo{
@@ -1932,6 +1949,7 @@ var FieldSchema = client.Schema{
 			"notes":                        {Type: "Note", Paginated: true},
 		},
 		Nested: "id status createdAt",
+		Get:    "trustedContact",
 	},
 	"TrustedContactBusinessSetup": {
 		Fields: map[string]client.FieldInfo{
@@ -1986,6 +2004,7 @@ var FieldSchema = client.Schema{
 			"users":       {Type: "User", Paginated: true},
 		},
 		Nested: "id name description status",
+		Get:    "userGroup",
 	},
 	"VerifiedWorkerStatusValue": {
 		Fields: map[string]client.FieldInfo{
@@ -2096,6 +2115,7 @@ var FieldSchema = client.Schema{
 			"hires":                  {Type: "Hire", Paginated: true, NeedsArgs: true},
 		},
 		Nested: "id name firstName lastName middleName avatar initials currency",
+		Get:    "worker",
 	},
 	"WorkerIdentification": {
 		Fields: map[string]client.FieldInfo{

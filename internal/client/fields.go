@@ -20,6 +20,9 @@ type TypeInfo struct {
 	// Nested is the selection used when --fields names the type without naming
 	// any of its subfields.
 	Nested string
+	// Get is the root query field that returns one of this type by id, used to
+	// fetch further pages of a row's paginated relation for that row alone.
+	Get string
 }
 
 // FieldInfo describes one field of a type.

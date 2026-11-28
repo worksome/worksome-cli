@@ -13,9 +13,15 @@ import (
 // it the server's default of 10 applies, and a row's eleventh item is lost.
 const nestedPageSize = 100
 
-// maxNestedPage caps the follow-up requests that complete nested lists: each
-// one re-sends the whole query, asking every nested list for its next page.
+// maxNestedPage caps the pages fetched for one nested list: 5,000 items.
 const maxNestedPage = 50
+
+// maxNestedRequests caps the follow-up requests of one command, across every
+// page that --all fetches.
+const maxNestedRequests = 200
+
+// maxRowsPerRequest caps how many rows one row-by-row follow-up asks for.
+const maxRowsPerRequest = 100
 
 // nestedPlan is a read query rewritten so its nested paginated lists can be
 // completed.
@@ -28,12 +34,18 @@ type nestedPlan struct {
 	lists map[*selection][]string
 	// base holds each list's head before a page argument is added.
 	base map[*selection]string
+	// get holds, for a list whose parent type has one, the root query field
+	// that returns the parent by id, so the list can be paged for its row alone.
+	get    map[*selection]string
+	schema Schema
 }
 
 // planNestedPages rewrites query so that every nested paginated list asks for
-// nestedPageSize items and reports hasMorePages and total. It returns nil for
-// mutations, for queries without nested lists, and for queries it cannot parse.
-func planNestedPages(query string) *nestedPlan {
+// nestedPageSize items and reports hasMorePages and total. schema and
+// itemType, when known, type the selections so lists can be paged row by row.
+// It returns nil for mutations, for queries without nested lists, and for
+// queries it cannot parse.
+func planNestedPages(query string, schema Schema, itemType string) *nestedPlan {
 	if !isQuery(query) {
 		return nil
 	}
@@ -45,9 +57,17 @@ func planNestedPages(query string) *nestedPlan {
 	if err != nil {
 		return nil
 	}
-	plan := &nestedPlan{roots: roots, lists: map[*selection][]string{}, base: map[*selection]string{}}
+	plan := &nestedPlan{roots: roots, lists: map[*selection][]string{}, base: map[*selection]string{}, get: map[*selection]string{}, schema: schema}
+	if len(roots) != 1 {
+		itemType = ""
+	}
 	for _, r := range roots {
-		plan.mark(r.children)
+		if info, data := paginatorParts(r); data != nil {
+			plan.mark(info.children, "")
+			plan.mark(data.children, itemType)
+			continue
+		}
+		plan.mark(r.children, itemType)
 	}
 	if len(plan.lists) == 0 {
 		return nil
@@ -57,9 +77,15 @@ func planNestedPages(query string) *nestedPlan {
 	return plan
 }
 
-// mark records the paginated lists below the operation's root fields.
-func (p *nestedPlan) mark(sels []*selection) {
+// mark records the paginated lists among sels, which select on typeName ("" when
+// unknown).
+func (p *nestedPlan) mark(sels []*selection, typeName string) {
 	for _, s := range sels {
+		if s.key == "" {
+			p.mark(s.children, fragmentType(s.head, typeName))
+			continue
+		}
+		field := p.schema[typeName].Fields[fieldName(s.head)]
 		info, data := paginatorParts(s)
 		if info != nil && data != nil && !hasArg(s.head, "page") {
 			var added []string
@@ -71,26 +97,81 @@ func (p *nestedPlan) mark(sels []*selection) {
 			}
 			p.lists[s] = added
 			p.base[s] = withArg(s.head, "first", fmt.Sprint(nestedPageSize))
+			if get := p.schema[typeName].Get; get != "" && !strings.Contains(s.render(), "$") {
+				p.get[s] = get
+			}
+			p.mark(info.children, "")
+			p.mark(data.children, field.Type)
+			continue
 		}
-		p.mark(s.children)
+		p.mark(s.children, field.Type)
 	}
 }
 
-// render returns the query with every nested list on the given page; page 0
-// leaves the page argument out.
-func (p *nestedPlan) render(page int) string {
+// fieldName is the schema field a selection head names, without alias or
+// arguments.
+func fieldName(head string) string {
+	name, _, _ := strings.Cut(head, "(")
+	if _, after, ok := strings.Cut(name, ":"); ok {
+		name = after
+	}
+	return strings.TrimSpace(name)
+}
+
+// fragmentType is the type an inline fragment selects on, or typeName when the
+// fragment names none.
+func fragmentType(head, typeName string) string {
+	if after, ok := strings.CutPrefix(strings.TrimSpace(head), "... on "); ok {
+		return strings.TrimSpace(after)
+	}
+	return typeName
+}
+
+// setPage puts every nested list on the given page; page 0 leaves the page
+// argument out.
+func (p *nestedPlan) setPage(page int) {
 	for s, head := range p.base {
 		s.head = head
 		if page > 0 {
 			s.head = withArg(head, "page", fmt.Sprint(page))
 		}
 	}
+}
+
+// render returns the query with every nested list on the given page.
+func (p *nestedPlan) render(page int) string {
+	p.setPage(page)
 	parts := make([]string, len(p.roots))
 	for i, r := range p.roots {
 		parts[i] = r.render()
 	}
 	q := p.shape.query
 	return q[:p.shape.open] + "{ " + strings.Join(parts, " ") + " }" + q[p.shape.end:]
+}
+
+// rowQuery asks for the given page of each list, for its row alone: the
+// parent is fetched by id through its type's get query, under alias rowN.
+func (p *nestedPlan) rowQuery(page int, lists []*nestedList) string {
+	p.setPage(0)
+	parts := make([]string, len(lists))
+	for i, l := range lists {
+		l.sel.head = withArg(p.base[l.sel], "page", fmt.Sprint(page))
+		parts[i] = fmt.Sprintf("%s: %s(id: %s) { %s }", rowAlias(i), p.get[l.sel], quoteString(fmt.Sprint(l.parent["id"])), l.sel.render())
+		l.sel.head = p.base[l.sel]
+	}
+	return "query NestedPage { " + strings.Join(parts, " ") + " }"
+}
+
+func rowAlias(i int) string { return fmt.Sprintf("row%d", i) }
+
+// quoteString writes s as a GraphQL string literal; JSON escapes are valid
+// GraphQL escapes.
+func quoteString(s string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSpace(buf.String())
 }
 
 // paginatorParts returns the paginatorInfo and data selections of a paginated
@@ -190,7 +271,8 @@ func (p *nestedPlan) walk(obj map[string]any, sels []*selection, path []any, inn
 
 // completeNested fetches the remaining pages of every nested list the first
 // response cut short, appends them, and warns on stderr about any list it
-// could not complete.
+// could not complete. A list whose parent has an id and a get query is paged
+// for its row alone; any other list by re-sending the whole query.
 func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables map[string]any, raw json.RawMessage) (json.RawMessage, error) {
 	data, err := decodeNumbers(raw)
 	if err != nil {
@@ -198,61 +280,41 @@ func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables
 	}
 	lists := plan.collectLists(data)
 
-	pending := map[string]*nestedList{}
+	byRow := map[string]*nestedList{}
+	whole := map[string]*nestedList{}
 	unfinished := map[string]string{}
 	for key, l := range lists {
 		if !hasMore(l.list) {
 			continue
 		}
-		if l.inner {
+		_, hasID := l.parent["id"]
+		switch {
+		case l.inner:
 			unfinished[key] = "it is inside another paginated list"
-			continue
-		}
-		if _, hasID := l.parent["id"]; !hasID && inList(l.path) {
+		case hasID && plan.get[l.sel] != "":
+			byRow[key] = l
+		case !hasID && inList(l.path):
 			unfinished[key] = "its row has no id to match it across requests (add id to --fields)"
-			continue
+		default:
+			whole[key] = l
 		}
-		pending[key] = l
 	}
 
-	for page := 2; len(pending) > 0; page++ {
+	for page := 2; len(byRow)+len(whole) > 0; page++ {
 		if page > maxNestedPage {
-			for key := range pending {
-				unfinished[key] = fmt.Sprintf("the CLI stops after %d pages", maxNestedPage)
-			}
+			stopAll(unfinished, fmt.Sprintf("the CLI stops after %d pages", maxNestedPage), byRow, whole)
 			break
 		}
-		next, err := c.fetch(ctx, plan.render(page), variables)
-		if err != nil {
-			return nil, fmt.Errorf("fetching page %d of nested lists: %w", page, err)
+		keys := sortedKeys(byRow)
+		for start := 0; start < len(keys); start += maxRowsPerRequest {
+			c.nextPageByRow(ctx, plan, page, keys[start:min(start+maxRowsPerRequest, len(keys))], byRow, unfinished)
 		}
-		nextData, err := decodeNumbers(next)
-		if err != nil {
-			return nil, fmt.Errorf("decoding page %d of nested lists: %w", page, err)
-		}
-		nextLists := plan.collectLists(nextData)
-		for key, l := range pending {
-			more := nextLists[key]
-			if more == nil || !sameRow(l.parent, more.parent) {
-				unfinished[key] = "the data changed between requests"
-				delete(pending, key)
-				continue
-			}
-			items, _ := l.list["data"].([]any)
-			moreItems, _ := more.list["data"].([]any)
-			l.list["data"] = append(items, moreItems...)
-			if !hasMore(more.list) || len(moreItems) == 0 {
-				markComplete(l.list)
-				delete(pending, key)
-			}
+		if len(whole) > 0 {
+			c.nextPageWhole(ctx, plan, page, variables, whole, unfinished)
 		}
 	}
-	keys := make([]string, 0, len(unfinished))
-	for key := range unfinished {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
+
+	for _, key := range sortedKeys(unfinished) {
 		reason, l := unfinished[key], lists[key]
 		items, _ := l.list["data"].([]any)
 		info, _ := l.list["paginatorInfo"].(map[string]any)
@@ -271,6 +333,121 @@ func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables
 		return nil, fmt.Errorf("encoding data: %w", err)
 	}
 	return out, nil
+}
+
+// nextPageByRow fetches the given page of the lists under keys, each for its
+// row alone, in one request.
+func (c *Client) nextPageByRow(ctx context.Context, plan *nestedPlan, page int, keys []string, pending map[string]*nestedList, unfinished map[string]string) {
+	batch := make(map[string]*nestedList, len(keys))
+	lists := make([]*nestedList, len(keys))
+	for i, key := range keys {
+		batch[key], lists[i] = pending[key], pending[key]
+	}
+	next, ok := c.followUp(ctx, plan.rowQuery(page, lists), nil, unfinished, batch)
+	if !ok {
+		for _, key := range keys {
+			delete(pending, key)
+		}
+		return
+	}
+	m, _ := next.(map[string]any)
+	for i, key := range keys {
+		row, _ := m[rowAlias(i)].(map[string]any)
+		more, _ := row[lists[i].sel.key].(map[string]any)
+		if more == nil {
+			unfinished[key] = "a follow-up request did not return its row"
+			delete(pending, key)
+			continue
+		}
+		if appendPage(lists[i].list, more) {
+			delete(pending, key)
+		}
+	}
+}
+
+// nextPageWhole re-sends the whole query with every nested list on the given
+// page, and appends the pages of the pending lists, matching rows by id.
+func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, variables map[string]any, pending map[string]*nestedList, unfinished map[string]string) {
+	next, ok := c.followUp(ctx, plan.render(page), variables, unfinished, pending)
+	if !ok {
+		clear(pending)
+		return
+	}
+	nextLists := plan.collectLists(next)
+	for key, l := range pending {
+		more := nextLists[key]
+		if more == nil || !sameRow(l.parent, more.parent) {
+			unfinished[key] = "the data changed between requests"
+			delete(pending, key)
+			continue
+		}
+		if appendPage(l.list, more.list) {
+			delete(pending, key)
+		}
+	}
+}
+
+// followUp sends one follow-up request within the command's budget. When the
+// budget is spent or the request fails, it records why for every list in
+// pending and reports false; the pages fetched so far are kept.
+func (c *Client) followUp(ctx context.Context, query string, variables map[string]any, unfinished map[string]string, pending map[string]*nestedList) (any, bool) {
+	if !c.takeFollowUp() {
+		stopAll(unfinished, fmt.Sprintf("the CLI stops after %d follow-up requests in one command", c.nestedLimit), pending)
+		return nil, false
+	}
+	raw, err := c.fetch(ctx, query, variables)
+	var data any
+	if err == nil {
+		data, err = decodeNumbers(raw)
+	}
+	if err != nil {
+		stopAll(unfinished, fmt.Sprintf("a follow-up request failed: %v", err), pending)
+		return nil, false
+	}
+	return data, true
+}
+
+// takeFollowUp spends one follow-up request from the command's budget.
+func (c *Client) takeFollowUp() bool {
+	c.nestedMu.Lock()
+	defer c.nestedMu.Unlock()
+	if c.nestedUsed >= c.nestedLimit {
+		return false
+	}
+	c.nestedUsed++
+	return true
+}
+
+// stopAll records reason for every list still pending and clears them.
+func stopAll(unfinished map[string]string, reason string, pending ...map[string]*nestedList) {
+	for _, m := range pending {
+		for key := range m {
+			unfinished[key] = reason
+		}
+		clear(m)
+	}
+}
+
+// appendPage appends more's items to list and reports whether list is now
+// complete.
+func appendPage(list, more map[string]any) bool {
+	items, _ := list["data"].([]any)
+	moreItems, _ := more["data"].([]any)
+	list["data"] = append(items, moreItems...)
+	if !hasMore(more) || len(moreItems) == 0 {
+		markComplete(list)
+		return true
+	}
+	return false
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func hasMore(list map[string]any) bool {
@@ -336,9 +513,25 @@ func formatPath(path []any) string {
 // NestedPageQuery is query as sent for the given page of its nested lists, or
 // query unchanged when it has none. Exported for the codegen schema guard.
 func NestedPageQuery(query string, page int) string {
-	plan := planNestedPages(query)
+	plan := planNestedPages(query, nil, "")
 	if plan == nil {
 		return query
 	}
 	return plan.render(page)
+}
+
+// NestedRowQueries are the row-by-row follow-ups ExecuteFor may send for
+// query, one per nested list that can be paged for its row alone, with a
+// placeholder id. Exported for the codegen schema guard.
+func NestedRowQueries(query string, schema Schema, itemType string) []string {
+	plan := planNestedPages(query, schema, itemType)
+	if plan == nil {
+		return nil
+	}
+	var out []string
+	for s := range plan.get {
+		out = append(out, plan.rowQuery(2, []*nestedList{{sel: s, parent: map[string]any{"id": "1"}}}))
+	}
+	sort.Strings(out)
+	return out
 }

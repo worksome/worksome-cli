@@ -404,10 +404,14 @@ worksome timesheets list --fields id,startDate,registrations.date,registrations.
   `paginatorInfo { total }`.
 - Nested lists are returned complete. The CLI asks for 100 items per nested
   list and sends follow-up requests for any list that has more, up to 5,000
-  items per list. If a list still cannot be completed (more items than that,
-  a list inside another nested list, or rows that changed between requests),
-  the CLI prints a `warning:` on stderr that names the list and how many of
-  its items were fetched.
+  items per list. A follow-up asks only for the rows whose lists are not
+  complete, by id, when the API can get that type by id (most types do);
+  otherwise it sends the whole query again. One command sends at most 200 follow-up requests, also
+  across the pages of `--all`. If a list still cannot be completed (more items
+  than that, a list inside another nested list, a follow-up that failed, or
+  rows that changed between requests), the CLI keeps the items it has and
+  prints a `warning:` on stderr that names the list and how many of its items
+  were fetched.
 - Paths reach at most four objects below the listed item, and cannot pass
   through one paginated relation into another.
 - An unknown field is an error that lists the fields valid at that level.

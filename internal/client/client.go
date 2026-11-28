@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -32,6 +33,12 @@ type Client struct {
 	cache      *Cache
 	warnw      io.Writer
 	fields     []string
+
+	// nestedMu guards the follow-up request budget, shared by every query of
+	// one command, so --all cannot multiply it by the number of pages.
+	nestedMu    sync.Mutex
+	nestedLimit int
+	nestedUsed  int
 }
 
 // Option configures the Client.
@@ -98,8 +105,9 @@ func WithFields(fields []string) Option {
 // New creates a new GraphQL Client for the given endpoint and bearer token.
 func New(endpoint, token string, opts ...Option) *Client {
 	c := &Client{
-		endpoint: endpoint,
-		token:    token,
+		endpoint:    endpoint,
+		token:       token,
+		nestedLimit: maxNestedRequests,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -292,7 +300,7 @@ func (c *Client) ExecuteFor(ctx context.Context, query string, schema Schema, ty
 		}
 		query = selected
 	}
-	return c.execute(ctx, query, variables, result)
+	return c.execute(ctx, query, schema, typeName, variables, result)
 }
 
 // Execute sends a GraphQL query and unmarshals the response data into result.
@@ -307,13 +315,14 @@ func (c *Client) Execute(ctx context.Context, query string, variables map[string
 		}
 		query = pruned
 	}
-	return c.execute(ctx, query, variables, result)
+	return c.execute(ctx, query, nil, "", variables, result)
 }
 
 // execute sends query as is, completing nested paginated lists of a read
-// query, and decodes the data into result.
-func (c *Client) execute(ctx context.Context, query string, variables map[string]any, result any) error {
-	plan := planNestedPages(query)
+// query, and decodes the data into result. schema and typeName, when known,
+// let nested lists be completed row by row.
+func (c *Client) execute(ctx context.Context, query string, schema Schema, typeName string, variables map[string]any, result any) error {
+	plan := planNestedPages(query, schema, typeName)
 	if plan != nil {
 		query = plan.query
 	}

@@ -1824,6 +1824,13 @@ type PaginatorInfo {
 			for _, f := range st.Fields {
 				fields[f.Name] = f
 			}
+			// Nested lists of a user group are completed row by row through it.
+			if st.Get != "userGroup" {
+				t.Errorf("UserGroup.Get = %q, want userGroup", st.Get)
+			}
+		}
+		if st.Name == "User" && st.Get != "" {
+			t.Errorf("User.Get = %q, want none: it has no paginated relation", st.Get)
 		}
 	}
 	if got := fields["users"]; got != (SelectableField{Name: "users", Type: "User", Paginated: true}) {

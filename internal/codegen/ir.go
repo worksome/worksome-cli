@@ -24,6 +24,9 @@ type SelectableType struct {
 	Fields []SelectableField
 	// Nested is the selection used when the type is named without subfields.
 	Nested string
+	// Get is the root query field that returns one of this type by id; set
+	// only on types with a paginated relation, to complete it row by row.
+	Get string
 }
 
 // SelectableField is one field of a SelectableType.

@@ -198,6 +198,7 @@ func TestTimesheetsUnknownFieldListsValidFields(t *testing.T) {
 func TestTimesheetsReturnEveryRegistration(t *testing.T) {
 	const total = 130
 	requests := 0
+	var followUp string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Query string `json:"query"`
@@ -217,9 +218,14 @@ func TestTimesheetsReturnEveryRegistration(t *testing.T) {
 		for i := start; i < end; i++ {
 			items = append(items, `{"date":"2026-01-01","duration":1}`)
 		}
+		registrations := `"registrations":{"paginatorInfo":{"total":130,"hasMorePages":` + strconv.FormatBool(end < total) + `},"data":[` + strings.Join(items, ",") + `]}`
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"timesheets":{"paginatorInfo":{"hasMorePages":false},"data":[{"id":"<timesheet-id>","registrations":{"paginatorInfo":{"total":130,"hasMorePages":` +
-			strconv.FormatBool(end < total) + `},"data":[` + strings.Join(items, ",") + `]}}]}}}`))
+		if strings.Contains(req.Query, `row0: timesheet(id: "<timesheet-id>")`) {
+			followUp = req.Query
+			_, _ = w.Write([]byte(`{"data":{"row0":{` + registrations + `}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"timesheets":{"paginatorInfo":{"hasMorePages":false},"data":[{"id":"<timesheet-id>",` + registrations + `}]}}}`))
 	}))
 	defer srv.Close()
 
@@ -236,4 +242,9 @@ func TestTimesheetsReturnEveryRegistration(t *testing.T) {
 	if requests != 2 {
 		t.Errorf("sent %d requests, want 2", requests)
 	}
+	// The follow-up asks for that timesheet alone, not the whole page again.
+	if followUp == "" || strings.Contains(followUp, "timesheets(") {
+		t.Errorf("follow-up = %q, want the timesheet fetched by id", followUp)
+	}
+	assertValidQuery(t, followUp)
 }
