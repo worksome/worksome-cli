@@ -307,10 +307,14 @@ func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables
 		}
 		keys := sortedKeys(byRow)
 		for start := 0; start < len(keys); start += maxRowsPerRequest {
-			c.nextPageByRow(ctx, plan, page, keys[start:min(start+maxRowsPerRequest, len(keys))], byRow, unfinished)
+			if err := c.nextPageByRow(ctx, plan, page, keys[start:min(start+maxRowsPerRequest, len(keys))], byRow, unfinished); err != nil {
+				return nil, err
+			}
 		}
 		if len(whole) > 0 {
-			c.nextPageWhole(ctx, plan, page, variables, whole, unfinished)
+			if err := c.nextPageWhole(ctx, plan, page, variables, whole, unfinished); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -337,18 +341,21 @@ func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables
 
 // nextPageByRow fetches the given page of the lists under keys, each for its
 // row alone, in one request.
-func (c *Client) nextPageByRow(ctx context.Context, plan *nestedPlan, page int, keys []string, pending map[string]*nestedList, unfinished map[string]string) {
+func (c *Client) nextPageByRow(ctx context.Context, plan *nestedPlan, page int, keys []string, pending map[string]*nestedList, unfinished map[string]string) error {
 	batch := make(map[string]*nestedList, len(keys))
 	lists := make([]*nestedList, len(keys))
 	for i, key := range keys {
 		batch[key], lists[i] = pending[key], pending[key]
 	}
-	next, ok := c.followUp(ctx, plan.rowQuery(page, lists), nil, unfinished, batch)
+	next, ok, err := c.followUp(ctx, plan.rowQuery(page, lists), nil, unfinished, batch)
+	if err != nil {
+		return err
+	}
 	if !ok {
 		for _, key := range keys {
 			delete(pending, key)
 		}
-		return
+		return nil
 	}
 	m, _ := next.(map[string]any)
 	for i, key := range keys {
@@ -363,15 +370,19 @@ func (c *Client) nextPageByRow(ctx context.Context, plan *nestedPlan, page int, 
 			delete(pending, key)
 		}
 	}
+	return nil
 }
 
 // nextPageWhole re-sends the whole query with every nested list on the given
 // page, and appends the pages of the pending lists, matching rows by id.
-func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, variables map[string]any, pending map[string]*nestedList, unfinished map[string]string) {
-	next, ok := c.followUp(ctx, plan.render(page), variables, unfinished, pending)
+func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, variables map[string]any, pending map[string]*nestedList, unfinished map[string]string) error {
+	next, ok, err := c.followUp(ctx, plan.render(page), variables, unfinished, pending)
+	if err != nil {
+		return err
+	}
 	if !ok {
 		clear(pending)
-		return
+		return nil
 	}
 	nextLists := plan.collectLists(next)
 	for key, l := range pending {
@@ -385,15 +396,17 @@ func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, 
 			delete(pending, key)
 		}
 	}
+	return nil
 }
 
 // followUp sends one follow-up request within the command's budget. When the
 // budget is spent or the request fails, it records why for every list in
-// pending and reports false; the pages fetched so far are kept.
-func (c *Client) followUp(ctx context.Context, query string, variables map[string]any, unfinished map[string]string, pending map[string]*nestedList) (any, bool) {
+// pending and reports false; the pages fetched so far are kept. A cancelled
+// or expired context is returned as an error instead.
+func (c *Client) followUp(ctx context.Context, query string, variables map[string]any, unfinished map[string]string, pending map[string]*nestedList) (any, bool, error) {
 	if !c.takeFollowUp() {
 		stopAll(unfinished, fmt.Sprintf("the CLI stops after %d follow-up requests in one command", c.nestedLimit), pending)
-		return nil, false
+		return nil, false, nil
 	}
 	raw, err := c.fetch(ctx, query, variables)
 	var data any
@@ -401,10 +414,13 @@ func (c *Client) followUp(ctx context.Context, query string, variables map[strin
 		data, err = decodeNumbers(raw)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, fmt.Errorf("request cancelled: %w", ctx.Err())
+		}
 		stopAll(unfinished, fmt.Sprintf("a follow-up request failed: %v", err), pending)
-		return nil, false
+		return nil, false, nil
 	}
-	return data, true
+	return data, true, nil
 }
 
 // takeFollowUp spends one follow-up request from the command's budget.

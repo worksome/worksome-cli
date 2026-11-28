@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -405,6 +406,30 @@ func TestExecuteFor_FailedFollowUpKeepsFetchedPages(t *testing.T) {
 	}
 	if want := "warning: timesheets.data[0].registrations: only 200 of 250 items were fetched, because a follow-up request failed"; !strings.Contains(warn.String(), want) {
 		t.Errorf("warning = %q, want %q", warn.String(), want)
+	}
+}
+
+// A cancelled command fails instead of printing partial data with a warning.
+func TestExecuteFor_CancelledFollowUpFails(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv, _ := rowServer(t, []int{250, 2}, 2, func(q string) bool {
+		if strings.Contains(q, "page: 2") {
+			cancel()
+			return true
+		}
+		return false
+	})
+	defer srv.Close()
+	var warn bytes.Buffer
+	c := New(srv.URL, "token", WithWarnWriter(&warn))
+	var result map[string]any
+	err := c.ExecuteFor(ctx, nestedQuery, nestedSchema, "Timesheet", nil, &result)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("ExecuteFor() error = %v, want context.Canceled", err)
+	}
+	if result != nil || warn.Len() != 0 {
+		t.Errorf("result = %v, warning = %q, want neither", result, warn.String())
 	}
 }
 

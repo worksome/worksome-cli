@@ -412,7 +412,8 @@ worksome timesheets list --fields id,startDate,registrations.date,registrations.
   than that, a list inside another nested list, a follow-up that failed, or
   rows that changed between requests), the CLI keeps the items it has and
   prints a `warning:` on stderr that names the list and how many of its items
-  were fetched.
+  were fetched. A cancelled command (Ctrl-C) fails with an error
+  instead.
 - Paths reach at most four objects below the listed item, and cannot pass
   through one paginated relation into another.
 - An unknown field is an error that lists the fields valid at that level.
