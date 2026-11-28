@@ -253,7 +253,10 @@ The list caps at twelve names; the same error on a nested path
 **A mutation that errors may still have happened.** `hires terminate` has
 returned "Internal server error" after persisting the termination. After any
 non-zero exit on a mutation, re-read the record before retrying; a retry can
-double-apply.
+double-apply. The CLI sends a mutation once and never retries it. The one
+exception to re-reading is `mutation not sent (...); the server never received
+it`: the request failed before it reached the server (DNS, refused connection,
+cancel before connecting), so fix the cause and send it again.
 
 ## Mutations
 
