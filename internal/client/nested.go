@@ -418,6 +418,14 @@ func (c *Client) takeFollowUp() bool {
 	return true
 }
 
+// ResetFollowUps restores the follow-up budget, for a command that fetches
+// the same data again, such as each --watch refresh.
+func (c *Client) ResetFollowUps() {
+	c.nestedMu.Lock()
+	defer c.nestedMu.Unlock()
+	c.nestedUsed = 0
+}
+
 // stopAll records reason for every list still pending and clears them.
 func stopAll(unfinished map[string]string, reason string, pending ...map[string]*nestedList) {
 	for _, m := range pending {

@@ -366,6 +366,29 @@ func TestExecuteFor_FollowUpBudgetSpansPages(t *testing.T) {
 	}
 }
 
+// A --watch refresh resets the budget, so a long session is not cut after
+// its first 200 follow-ups.
+func TestResetFollowUps_RestoresTheBudget(t *testing.T) {
+	srv, queries := rowServer(t, []int{350}, 1, nil)
+	defer srv.Close()
+	var warn bytes.Buffer
+	c := New(srv.URL, "token", WithWarnWriter(&warn))
+	c.nestedLimit = 3
+	for range 2 {
+		c.ResetFollowUps()
+		var result map[string]any
+		if err := c.ExecuteFor(context.Background(), nestedQuery, nestedSchema, "Timesheet", nil, &result); err != nil {
+			t.Fatalf("ExecuteFor() error = %v", err)
+		}
+		if got := len(registrationDates(t, result)[0]); got != 350 {
+			t.Errorf("registrations = %d, want 350 on every refresh", got)
+		}
+	}
+	if len(*queries) != 8 || warn.Len() != 0 {
+		t.Errorf("sent %d requests with warning %q, want 8 and none", len(*queries), warn.String())
+	}
+}
+
 // A failed follow-up keeps what was fetched and warns instead of failing the
 // command.
 func TestExecuteFor_FailedFollowUpKeepsFetchedPages(t *testing.T) {

@@ -406,8 +406,9 @@ worksome timesheets list --fields id,startDate,registrations.date,registrations.
   list and sends follow-up requests for any list that has more, up to 5,000
   items per list. A follow-up asks only for the rows whose lists are not
   complete, by id, when the API can get that type by id (most types do);
-  otherwise it sends the whole query again. One command sends at most 200 follow-up requests, also
-  across the pages of `--all`. If a list still cannot be completed (more items
+  otherwise it sends the whole query again. One command sends at most 200
+  follow-up requests, also across the pages of `--all`; each `--watch`
+  refresh starts a new count. If a list still cannot be completed (more items
   than that, a list inside another nested list, a follow-up that failed, or
   rows that changed between requests), the CLI keeps the items it has and
   prints a `warning:` on stderr that names the list and how many of its items
