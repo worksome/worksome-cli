@@ -71,7 +71,7 @@ func TestGeneratedQueriesValidateAgainstSchema(t *testing.T) {
 			len(calls), declared)
 	}
 
-	expanded := 0
+	expanded, paging, rowPaging := 0, 0, 0
 	for _, m := range matches {
 		doc := m[1] + m[2]
 		name := operationName(doc)
@@ -82,24 +82,45 @@ func TestGeneratedQueriesValidateAgainstSchema(t *testing.T) {
 
 		// Every field --fields can name on the printed type must also produce a
 		// valid document, which is what goes over the wire under --fields.
-		if full := expandedFor(t, string(src), doc); full != "" {
+		if full, itemType := expandedFor(t, string(src), doc); full != "" {
 			if _, errs := gqlparser.LoadQueryWithRules(schema, full, rules.NewDefaultRules()); errs != nil {
 				t.Errorf("generated query %s is invalid with every --fields field selected:\n%v\n\n%s", name, errs, full)
+			}
+			// The follow-up request that completes nested lists must be valid too.
+			if paged := client.NestedPageQuery(full, 2); paged != full {
+				if _, errs := gqlparser.LoadQueryWithRules(schema, paged, rules.NewDefaultRules()); errs != nil {
+					t.Errorf("generated query %s is invalid when it pages nested lists:\n%v\n\n%s", name, errs, paged)
+				}
+				paging++
+			}
+			// So must each row-by-row follow-up.
+			for _, row := range client.NestedRowQueries(full, queries.FieldSchema, itemType) {
+				if _, errs := gqlparser.LoadQueryWithRules(schema, row, rules.NewDefaultRules()); errs != nil {
+					t.Errorf("generated query %s is invalid when it pages a nested list for one row:\n%v\n\n%s", name, errs, row)
+				}
+				rowPaging++
 			}
 			expanded++
 		}
 	}
 
-	t.Logf("validated %d generated GraphQL documents (%d also with every --fields field)", len(matches), expanded)
+	if paging == 0 {
+		t.Error("no expanded document has a nested list — the paging check would pass vacuously")
+	}
+	if rowPaging == 0 {
+		t.Error("no expanded document pages a nested list row by row — that check would pass vacuously")
+	}
+	t.Logf("validated %d generated GraphQL documents (%d also with every --fields field, %d also paging nested lists, %d row-by-row follow-ups)", len(matches), expanded, paging, rowPaging)
 }
 
 // expandedFor returns doc as ExecuteFor sends it when --fields names every
-// field of the printed type, or "" when the operation has no field schema.
-func expandedFor(t *testing.T, src, doc string) string {
+// field of the printed type, and that type; "" when the operation has no
+// field schema.
+func expandedFor(t *testing.T, src, doc string) (string, string) {
 	t.Helper()
 	idx := strings.Index(src, doc)
 	if idx < 0 {
-		return ""
+		return "", ""
 	}
 	rest := src[idx+len(doc):]
 	if end := strings.Index(rest, "\nfunc "); end >= 0 {
@@ -107,11 +128,11 @@ func expandedFor(t *testing.T, src, doc string) string {
 	}
 	m := executeForCall.FindStringSubmatch(rest)
 	if m == nil {
-		return ""
+		return "", ""
 	}
 	info, ok := queries.FieldSchema[m[1]]
 	if !ok || info.Fields == nil {
-		return ""
+		return "", ""
 	}
 	var fields []string
 	for name, f := range info.Fields {
@@ -123,9 +144,9 @@ func expandedFor(t *testing.T, src, doc string) string {
 	full, err := client.SelectFields(doc, queries.FieldSchema, m[1], fields)
 	if err != nil {
 		t.Errorf("selecting every field of %s: %v", m[1], err)
-		return ""
+		return "", ""
 	}
-	return full
+	return full, m[1]
 }
 
 // operationName extracts the operation name from a GraphQL document for test output.
@@ -188,7 +209,7 @@ func TestGeneratedQueriesOmitIgnoredFields(t *testing.T) {
 		name := operationName(doc)
 
 		documents := []string{doc}
-		if full := expandedFor(t, string(src), doc); full != "" {
+		if full, _ := expandedFor(t, string(src), doc); full != "" {
 			documents = append(documents, full)
 		}
 

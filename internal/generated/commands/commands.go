@@ -579,6 +579,8 @@ func newApprovalApprovablesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return approvalapprovablesFetchAll(cmd, q, vars)
 				}
@@ -886,6 +888,8 @@ func newApprovalRulesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return approvalrulesFetchAll(cmd, q, vars)
 				}
@@ -1142,6 +1146,8 @@ func newApprovalStatesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return approvalstatesFetchAll(cmd, q, vars)
 				}
@@ -1360,6 +1366,8 @@ func newApprovalsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return approvalsFetchAll(cmd, q, vars)
 				}
@@ -1783,6 +1791,8 @@ func newApproversListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return approversFetchAll(cmd, q, vars)
 				}
@@ -2487,6 +2497,8 @@ func newBatchesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return batchesFetchAll(cmd, q, vars)
 				}
@@ -2804,6 +2816,8 @@ func newBidsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return bidsFetchAll(cmd, q, vars)
 				}
@@ -3383,6 +3397,8 @@ func newClassificationsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return classificationsFetchAll(cmd, q, vars)
 				}
@@ -3645,6 +3661,8 @@ func newClientRelationCounterpartOwnersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return clientrelationcounterpartownersFetchAll(cmd, q, vars)
 				}
@@ -3844,6 +3862,8 @@ func newClientRelationOwnersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return clientrelationownersFetchAll(cmd, q, vars)
 				}
@@ -4105,6 +4125,8 @@ func newClientRelationTeamListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return clientrelationteamFetchAll(cmd, q, vars)
 				}
@@ -4310,6 +4332,8 @@ func newClientSuppliersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return clientsuppliersFetchAll(cmd, q, vars)
 				}
@@ -4543,6 +4567,8 @@ func newCompaniesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return companiesFetchAll(cmd, q, vars)
 				}
@@ -4761,6 +4787,8 @@ func newCompanyClientsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return companyclientsFetchAll(cmd, q, vars)
 				}
@@ -5099,6 +5127,8 @@ func newCompanyRecruitersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return companyrecruitersFetchAll(cmd, q, vars)
 				}
@@ -5819,6 +5849,8 @@ func newCompanySuppliersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return companysuppliersFetchAll(cmd, q, vars)
 				}
@@ -6117,6 +6149,8 @@ func newContractsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return contractsFetchAll(cmd, q, vars)
 				}
@@ -6338,6 +6372,8 @@ func newConversationsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return conversationsFetchAll(cmd, q, vars)
 				}
@@ -6697,6 +6733,8 @@ func newCustomFieldsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return customfieldsFetchAll(cmd, q, vars)
 				}
@@ -7767,6 +7805,8 @@ func newEmploymentsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return employmentsFetchAll(cmd, q, vars)
 				}
@@ -8394,6 +8434,8 @@ func newFilesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return filesFetchAll(cmd, q, vars)
 				}
@@ -9180,6 +9222,8 @@ func newHiresListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return hiresFetchAll(cmd, q, vars)
 				}
@@ -10147,6 +10191,8 @@ func newIncomingJobsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return incomingjobsFetchAll(cmd, q, vars)
 				}
@@ -10348,6 +10394,8 @@ func newIndustriesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return industriesFetchAll(cmd, q, vars)
 				}
@@ -10530,6 +10578,8 @@ func newInheritedCustomFieldsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return inheritedcustomfieldsFetchAll(cmd, q, vars)
 				}
@@ -11023,6 +11073,8 @@ func newInvoicesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return invoicesFetchAll(cmd, q, vars)
 				}
@@ -11590,6 +11642,8 @@ func newJobCandidatesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return jobcandidatesFetchAll(cmd, q, vars)
 				}
@@ -11883,6 +11937,8 @@ func newJobSharesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return jobsharesFetchAll(cmd, q, vars)
 				}
@@ -12367,6 +12423,8 @@ func newJobsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return jobsFetchAll(cmd, q, vars)
 				}
@@ -13213,6 +13271,8 @@ func newMilestonesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return milestonesFetchAll(cmd, q, vars)
 				}
@@ -13613,6 +13673,8 @@ func newMultiFactorsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return multifactorsFetchAll(cmd, q, vars)
 				}
@@ -14957,6 +15019,8 @@ func newOrganisationTrustedContactsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return organisationtrustedcontactsFetchAll(cmd, q, vars)
 				}
@@ -15557,6 +15621,8 @@ func newPayItemsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return payitemsFetchAll(cmd, q, vars)
 				}
@@ -16020,6 +16086,8 @@ func newPaymentRequestsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return paymentrequestsFetchAll(cmd, q, vars)
 				}
@@ -16695,6 +16763,8 @@ func newProjectsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return projectsFetchAll(cmd, q, vars)
 				}
@@ -17508,6 +17578,8 @@ func newRecruiterCandidatesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return recruitercandidatesFetchAll(cmd, q, vars)
 				}
@@ -18046,6 +18118,8 @@ func newRecruitersListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return recruitersFetchAll(cmd, q, vars)
 				}
@@ -18601,6 +18675,8 @@ func newSharedJobsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return sharedjobsFetchAll(cmd, q, vars)
 				}
@@ -18789,6 +18865,8 @@ func newSkillsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return skillsFetchAll(cmd, q, vars)
 				}
@@ -18994,6 +19072,8 @@ func newStaffingAgencyClientsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return staffingagencyclientsFetchAll(cmd, q, vars)
 				}
@@ -19385,6 +19465,8 @@ func newSupplierCandidatesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return suppliercandidatesFetchAll(cmd, q, vars)
 				}
@@ -20048,6 +20130,8 @@ func newSupplierSharedCustomFieldsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return suppliersharedcustomfieldsFetchAll(cmd, q, vars)
 				}
@@ -20547,6 +20631,8 @@ func newTimesheetsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return timesheetsFetchAll(cmd, q, vars)
 				}
@@ -21397,6 +21483,8 @@ func newTrustedContactsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return trustedcontactsFetchAll(cmd, q, vars)
 				}
@@ -22031,6 +22119,8 @@ func newUserGroupsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return usergroupsFetchAll(cmd, q, vars)
 				}
@@ -22687,6 +22777,8 @@ func newWebhookEventLogsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return webhookeventlogsFetchAll(cmd, q, vars)
 				}
@@ -22900,6 +22992,8 @@ func newWebhookEventsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return webhookeventsFetchAll(cmd, q, vars)
 				}
@@ -23190,6 +23284,8 @@ func newWebhooksListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return webhooksFetchAll(cmd, q, vars)
 				}
@@ -24269,6 +24365,8 @@ func newWorkflowVariablesListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return workflowvariablesFetchAll(cmd, q, vars)
 				}
@@ -24481,6 +24579,8 @@ func newWorkflowsListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return workflowsFetchAll(cmd, q, vars)
 				}

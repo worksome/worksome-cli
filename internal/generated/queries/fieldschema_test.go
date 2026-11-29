@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestTimesheetsFieldsReachTheWholeSchema(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"registrations { paginatorInfo { total } data { date duration } }",
+		"registrations(first: 100) { paginatorInfo { total hasMorePages } data { date duration } }",
 		"hire { job { name } company { name } }",
 	} {
 		if !strings.Contains(sent, want) {
@@ -190,4 +191,60 @@ func TestTimesheetsUnknownFieldListsValidFields(t *testing.T) {
 			t.Errorf("error = %v, want it to contain %s", err, want)
 		}
 	}
+}
+
+// JIRA-18748: a timesheet with more registrations than the server's default
+// page of ten gets all of them, through the generated querier.
+func TestTimesheetsReturnEveryRegistration(t *testing.T) {
+	const total = 130
+	requests := 0
+	var followUp string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decoding request: %v", err)
+		}
+		requests++
+		start, end := 0, 100
+		if strings.Contains(req.Query, "page: 2)") {
+			start, end = 100, total
+		}
+		if !strings.Contains(req.Query, "registrations(first: 100") {
+			start, end = 0, 10 // the server's default page size
+		}
+		var items []string
+		for i := start; i < end; i++ {
+			items = append(items, `{"date":"2026-01-01","duration":1}`)
+		}
+		registrations := `"registrations":{"paginatorInfo":{"total":130,"hasMorePages":` + strconv.FormatBool(end < total) + `},"data":[` + strings.Join(items, ",") + `]}`
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(req.Query, `row0: timesheet(id: "<timesheet-id>")`) {
+			followUp = req.Query
+			_, _ = w.Write([]byte(`{"data":{"row0":{` + registrations + `}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"timesheets":{"paginatorInfo":{"hasMorePages":false},"data":[{"id":"<timesheet-id>",` + registrations + `}]}}}`))
+	}))
+	defer srv.Close()
+
+	q := NewQuerier(client.New(srv.URL, "token", client.WithFields([]string{"id", "registrations.date", "registrations.duration"})))
+	result, err := q.Timesheets(context.Background(), map[string]any{"first": 10})
+	if err != nil {
+		t.Fatalf("Timesheets() error = %v", err)
+	}
+	rows := result["timesheets"].(map[string]any)["data"].([]any)
+	got := rows[0].(map[string]any)["registrations"].(map[string]any)["data"].([]any)
+	if len(got) != total {
+		t.Errorf("registrations = %d, want all %d", len(got), total)
+	}
+	if requests != 2 {
+		t.Errorf("sent %d requests, want 2", requests)
+	}
+	// The follow-up asks for that timesheet alone, not the whole page again.
+	if followUp == "" || strings.Contains(followUp, "timesheets(") {
+		t.Errorf("follow-up = %q, want the timesheet fetched by id", followUp)
+	}
+	assertValidQuery(t, followUp)
 }

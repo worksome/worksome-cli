@@ -118,6 +118,9 @@ var FieldSchema = client.Schema{
 		},
 		{{- end}}
 		Nested: {{printf "%q" .Nested}},
+		{{- if .Get}}
+		Get: {{printf "%q" .Get}},
+		{{- end}}
 	},
 {{- end}}
 }
@@ -875,6 +878,8 @@ func new{{$res.GoName}}ListCmd() *cobra.Command {
 
 			// fetchAndPrint executes the query and prints the result once.
 			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
 				if fetchAll {
 					return {{$res.GoName | lower}}FetchAll(cmd, q, vars)
 				}

@@ -20,6 +20,9 @@ type TypeInfo struct {
 	// Nested is the selection used when --fields names the type without naming
 	// any of its subfields.
 	Nested string
+	// Get is the root query field that returns one of this type by id, used to
+	// fetch further pages of a row's paginated relation for that row alone.
+	Get string
 }
 
 // FieldInfo describes one field of a type.
@@ -137,7 +140,22 @@ func resolveFields(schema Schema, defaults []*selection, typeName string, paths 
 		}
 		kept = append(kept, node)
 	}
-	return kept, nil
+	return withRowID(kept, info), nil
+}
+
+// withRowID adds id beside a paginated relation that has not selected it, so
+// the rows its later pages are appended to can be matched across requests.
+// The output filter drops it again when --fields did not name it.
+func withRowID(kept []*selection, info TypeInfo) []*selection {
+	if _, hasID := info.Fields["id"]; !hasID || findSelection(kept, "id") != nil {
+		return kept
+	}
+	for _, s := range kept {
+		if f, ok := info.Fields[s.key]; ok && f.Paginated {
+			return append(kept, &selection{head: "id", key: "id"})
+		}
+	}
+	return kept
 }
 
 // resolveUnion selects paths on a union through the default selection's inline
