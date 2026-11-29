@@ -913,6 +913,8 @@ type ComplianceClassificationQuestion struct {
 	Answer *ComplianceClassificationAnswer `json:"answer,omitempty"`
 	// Why the person answered this way, in their own words. Null when they gave no reason.
 	Explanation *string `json:"explanation,omitempty"`
+	// Identifies the question, independently of its text.
+	Name string `json:"name"`
 }
 
 // ComplianceDataAddress — An address associated with a compliance (residential address, work location, etc.). Wraps the existing 'Address' type so the frontend can query any field.
@@ -971,6 +973,8 @@ type ComplianceDataField struct {
 	Label string `json:"label"`
 	// The field value, formatted for display by the backend.
 	Value *string `json:"value,omitempty"`
+	// Identifies the value, independently of its label: a custom field's ID for an answer to one, otherwise the name of the attribute shown. Null when the value has no single source.
+	Key *string `json:"key,omitempty"`
 }
 
 // ComplianceDataFile — A file associated with a compliance (certificate, proof document, etc.).
@@ -1017,6 +1021,14 @@ type ComplianceDataUser struct {
 	Title *string `json:"title,omitempty"`
 	// The user record.
 	User *User `json:"user"`
+}
+
+// ComplianceReviewChange — A place in a compliance review that changed since the company requested changes.
+type ComplianceReviewChange struct {
+	// Where the change shows: a compliance ('ADDRESS'), one of its rows ('ADDRESS.city'), or a hire and its fields ('hire.<id>', 'hire.<id>.field.<field id>').
+	Key string `json:"key"`
+	// A row as it was shown before the change. Null for a compliance or hire, and for a row whose old value is not kept, such as a masked identifier.
+	Previous *ComplianceData `json:"previous,omitempty"`
 }
 
 // ComplianceValidationDetails — Validation details for a compliance requirement.
@@ -1217,7 +1229,7 @@ type CustomField struct {
 	Settings *CustomFieldSettings `json:"settings"`
 	// To which people should the custom field be visible to.
 	Visibility CustomFieldVisibility `json:"visibility"`
-	// The custom field related values which were applied on an entity.
+	// The custom field related values which were applied on an entity. Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided.
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 	// Whether the field has been applied to an entity supporting custom fields.
 	IsUsedInFieldValues bool `json:"isUsedInFieldValues"`
@@ -3449,6 +3461,8 @@ type TrustedContactWorkerReview struct {
 	CompletedCount int `json:"completedCount"`
 	// How many compliances apply to the worker.
 	ApplicableCount int `json:"applicableCount"`
+	// The latest review decision, kept when the worker's changes reopen the review.
+	Decision *WorkerReviewDecision `json:"decision,omitempty"`
 	// The user who made the latest review decision, if there is one.
 	ReviewedBy *User `json:"reviewedBy,omitempty"`
 	// When the latest review decision was made.

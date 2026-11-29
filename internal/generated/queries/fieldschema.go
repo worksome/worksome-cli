@@ -468,8 +468,9 @@ var FieldSchema = client.Schema{
 			"helpText":    {},
 			"answer":      {},
 			"explanation": {},
+			"name":        {},
 		},
-		Nested: "__typename",
+		Nested: "name",
 	},
 	"ComplianceData": {
 		Nested: "__typename ... on ComplianceDataField { label } ... on ComplianceDataGroup { title } ... on ComplianceDataFile { title } ... on ComplianceDataAddress { title } ... on ComplianceDataUser { title } ... on ComplianceDataBankDetail { title } ... on ComplianceDataClassification { title } ... on ComplianceDataRestrictedDocument { status } ... on ComplianceDataStatus { label } ... on ComplianceDataDate { label } ... on ComplianceDataDocumentCheck { title }",
@@ -521,6 +522,7 @@ var FieldSchema = client.Schema{
 		Fields: map[string]client.FieldInfo{
 			"label": {},
 			"value": {},
+			"key":   {},
 		},
 		Nested: "label",
 	},
@@ -561,6 +563,13 @@ var FieldSchema = client.Schema{
 			"user":  {Type: "User"},
 		},
 		Nested: "title",
+	},
+	"ComplianceReviewChange": {
+		Fields: map[string]client.FieldInfo{
+			"key":      {},
+			"previous": {Type: "ComplianceData"},
+		},
+		Nested: "__typename",
 	},
 	"ComplianceStatusValue": {
 		Nested: "__typename",
@@ -1945,6 +1954,7 @@ var FieldSchema = client.Schema{
 			"status":          {},
 			"completedCount":  {},
 			"applicableCount": {},
+			"decision":        {},
 			"reviewedBy":      {Type: "User"},
 			"reviewedAt":      {},
 			"nextReviewAt":    {},

@@ -855,6 +855,24 @@ func (q *Querier) Compliance(ctx context.Context, vars map[string]any) (map[stri
 	return result, nil
 }
 
+// ComplianceReviewChanges — What a worker or staffing agency changed in a company's compliance review since the company requested changes. Empty while no request for changes stands, or when the viewer cannot view the company's compliance tracker.
+func (q *Querier) ComplianceReviewChanges(ctx context.Context, vars map[string]any) (map[string]any, error) {
+	query := `query ComplianceReviewChanges($contact: ID!) {
+	complianceReviewChanges(contact: $contact) { key previous { __typename ... on ComplianceDataField { label } ... on ComplianceDataGroup { title } ... on ComplianceDataFile { title } ... on ComplianceDataAddress { title } ... on ComplianceDataUser { title } ... on ComplianceDataBankDetail { title } ... on ComplianceDataClassification { title } ... on ComplianceDataRestrictedDocument { status } ... on ComplianceDataStatus { label } ... on ComplianceDataDate { label } ... on ComplianceDataDocumentCheck { title } } }
+}`
+	var result map[string]any
+	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "ComplianceReviewChange", vars, &result)
+	if err != nil {
+		return nil, client.WrapOperation("complianceReviewChanges", err)
+	}
+	if data, ok := result["complianceReviewChanges"]; ok {
+		if m, ok := data.(map[string]any); ok {
+			return m, nil
+		}
+	}
+	return result, nil
+}
+
 // Contract — Get a specific contract.
 func (q *Querier) Contract(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Contract($id: ID!) {
@@ -3211,8 +3229,8 @@ func (q *Querier) Timesheet(ctx context.Context, vars map[string]any) (map[strin
 
 // Timesheets — Get a list of timesheets.
 func (q *Querier) Timesheets(ctx context.Context, vars map[string]any) (map[string]any, error) {
-	query := `query Timesheets($accounts: [ID!], $first: Int! = 10, $page: Int) {
-	timesheets(accounts: $accounts, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id worker { id name firstName lastName middleName avatar initials currency } hire { id number title createdAt updatedAt startDate endDate currency status } startDate endDate createdAt } }
+	query := `query Timesheets($accounts: [ID!], $periodDateRange: DateRangeInput, $first: Int! = 10, $page: Int) {
+	timesheets(accounts: $accounts, periodDateRange: $periodDateRange, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id worker { id name firstName lastName middleName avatar initials currency } hire { id number title createdAt updatedAt startDate endDate currency status } startDate endDate createdAt } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Timesheet", vars, &result)
