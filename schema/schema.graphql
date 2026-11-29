@@ -3106,6 +3106,10 @@ type ComplianceClassificationQuestion {
   Why the person answered this way, in their own words. Null when they gave no reason.
   """
   explanation: String
+  """
+  Identifies the question, independently of its text.
+  """
+  name: String!
 }
 """
 Union of typed data a compliance can emit. Compose atomic `ComplianceDataField`
@@ -3227,6 +3231,12 @@ type ComplianceDataField {
   The field value, formatted for display by the backend.
   """
   value: String
+  """
+  Identifies the value, independently of its label: a custom field's ID for an
+  answer to one, otherwise the name of the attribute shown. Null when the value
+  has no single source.
+  """
+  key: String
 }
 """
 A file associated with a compliance (certificate, proof document, etc.).
@@ -3691,6 +3701,21 @@ enum ComplianceName {
   Downstream supplier-mirror hire is out of draft and prepared by the staffing agency
   """
   SUPPLIER_HIRE_PREPARED
+}
+"""
+A place in a compliance review that changed since the company requested changes.
+"""
+type ComplianceReviewChange {
+  """
+  Where the change shows: a compliance (`ADDRESS`), one of its rows (`ADDRESS.city`),
+  or a hire and its fields (`hire.<id>`, `hire.<id>.field.<field id>`).
+  """
+  key: String!
+  """
+  A row as it was shown before the change. Null for a compliance or hire, and for a row whose old value is not
+  kept, such as a masked identifier.
+  """
+  previous: ComplianceData
 }
 """
 The review status of a verified worker or a verified staffing agency.
@@ -6356,6 +6381,8 @@ type CustomField {
   visibility: CustomFieldVisibility!
   """
   The custom field related values which were applied on an entity.
+  
+  Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided.
   """
   customFieldValues: [CustomFieldValue!]!
   """
@@ -14797,6 +14824,17 @@ type Query {
     cached: Boolean = false
   ): Gate
   """
+  What a worker or staffing agency changed in a company's compliance review since
+  the company requested changes. Empty while no request for changes stands, or when
+  the viewer cannot view the company's compliance tracker.
+  """
+  complianceReviewChanges(
+    """
+    The trusted contact or staffing agency relationship under review.
+    """
+    contact: ID!
+  ): [ComplianceReviewChange!]!
+  """
   Get a specific contract.
   """
   contract(
@@ -17086,6 +17124,13 @@ type Query {
     If no accounts supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
+
+    """
+    Only show timesheets whose period overlaps the given date range. Both bounds are inclusive.
+    
+    A timesheet from Monday to Sunday is returned for any range that includes at least one of those days.
+    """
+    periodDateRange: DateRangeInput
 
     """
     Limits number of fetched items.
@@ -19937,6 +19982,10 @@ type TrustedContactWorkerReview {
   How many compliances apply to the worker.
   """
   applicableCount: Int!
+  """
+  The latest review decision, kept when the worker's changes reopen the review.
+  """
+  decision: WorkerReviewDecision
   """
   The user who made the latest review decision, if there is one.
   """

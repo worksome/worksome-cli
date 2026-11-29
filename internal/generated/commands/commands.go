@@ -6011,6 +6011,68 @@ func newComplianceGetCmd() *cobra.Command {
 	return cmd
 }
 
+var compliancereviewchangesColumns = []output.Column{
+	{Header: "Key", Field: "key"},
+}
+
+// NewComplianceReviewChangesCmd creates the compliance-review-changes resource command.
+func NewComplianceReviewChangesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "compliance-review-changes",
+		Short: "What a worker or staffing agency changed in a company's compliance review since the company requested changes.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newComplianceReviewChangesGetCmd())
+
+	return cmd
+}
+
+func newComplianceReviewChangesGetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "get",
+		Short:   "What a worker or staffing agency changed in a company's compliance review since the company requested changes. Empty while no request for changes stands, or when the viewer cannot view the company's compliance tracker.",
+		Example: "  worksome compliance-review-changes get <id>",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+			if cmd.Flags().Changed("contact") {
+				v, _ := cmd.Flags().GetString("contact")
+				vars["contact"] = v
+			}
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "query", "ComplianceReviewChanges", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.ComplianceReviewChanges(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, compliancereviewchangesColumns)
+		},
+	}
+	cmd.Flags().String("contact", "", "The trusted contact or staffing agency relationship under review.")
+	_ = cmd.MarkFlagRequired("contact")
+
+	return cmd
+}
+
 var contractsColumns = []output.Column{
 	{Header: "ID", Field: "id"},
 	{Header: "Job Name", Field: "jobName"},
@@ -20603,6 +20665,14 @@ func newTimesheetsListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("accounts")
 				vars["accounts"] = v
 			}
+			if cmd.Flags().Changed("period-date-range") {
+				raw, _ := cmd.Flags().GetString("period-date-range")
+				v, err := jsonArg("period-date-range", "DateRangeInput", raw)
+				if err != nil {
+					return err
+				}
+				vars["periodDateRange"] = v
+			}
 
 			// Validate flags
 			fetchAll, _ := cmd.Flags().GetBool("all")
@@ -20676,6 +20746,7 @@ func newTimesheetsListCmd() *cobra.Command {
 	cmd.Flags().Bool("watch", false, "Poll and refresh output periodically")
 	cmd.Flags().Int("watch-interval", 5, "Interval in seconds between refreshes (used with --watch)")
 	cmd.Flags().StringSlice("accounts", nil, "Filter the timesheets based on one or more accounts. If no accounts supplied then all authenticated accounts will be used.")
+	cmd.Flags().String("period-date-range", "", "Only show timesheets whose period overlaps the given date range. Both bounds are inclusive. A timesheet from Monday to Sunday is returned for any range that includes at least one of those days. (JSON for DateRangeInput, e.g. {\"from\":\"2024-01-01\",\"to\":\"2024-01-01\"})")
 
 	return cmd
 }
