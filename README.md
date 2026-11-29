@@ -409,8 +409,9 @@ worksome timesheets list --fields id,startDate,registrations.date,registrations.
   otherwise it sends the whole query again. One command sends at most 200
   follow-up requests, also across the pages of `--all`; each `--watch`
   refresh starts a new count. If a list still cannot be completed (more items
-  than that, a list inside another nested list, a follow-up that failed, or
-  rows that changed between requests), the CLI keeps the items it has and
+  than that, a list inside another nested list, a follow-up that failed or
+  did not show where the list ends, or rows that changed between requests),
+  the CLI keeps the items it has and
   prints a `warning:` on stderr that names the list and how many of its items
   were fetched. A cancelled command (Ctrl-C) fails with an error
   instead.

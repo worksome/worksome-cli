@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/vektah/gqlparser/v2/ast"
+	gqlparse "github.com/vektah/gqlparser/v2/parser"
 )
 
 // nestedPageSize is the page size asked for on nested paginated lists. Without
@@ -73,7 +76,7 @@ func planNestedPages(query string, schema Schema, itemType string) *nestedPlan {
 		return nil
 	}
 	plan.shape = operationShape{query: query, open: open, end: end}
-	plan.query = plan.render(0)
+	plan.query = plan.render(0, nil)
 	return plan
 }
 
@@ -127,20 +130,21 @@ func fragmentType(head, typeName string) string {
 	return typeName
 }
 
-// setPage puts every nested list on the given page; page 0 leaves the page
-// argument out.
-func (p *nestedPlan) setPage(page int) {
+// setPage puts the lists in only, or every nested list when only is nil, on
+// the given page; the rest, and page 0, leave the page argument out.
+func (p *nestedPlan) setPage(page int, only map[*selection]bool) {
 	for s, head := range p.base {
 		s.head = head
-		if page > 0 {
+		if page > 0 && (only == nil || only[s]) {
 			s.head = withArg(head, "page", fmt.Sprint(page))
 		}
 	}
 }
 
-// render returns the query with every nested list on the given page.
-func (p *nestedPlan) render(page int) string {
-	p.setPage(page)
+// render returns the query with the lists in only, or every nested list when
+// only is nil, on the given page.
+func (p *nestedPlan) render(page int, only map[*selection]bool) string {
+	p.setPage(page, only)
 	parts := make([]string, len(p.roots))
 	for i, r := range p.roots {
 		parts[i] = r.render()
@@ -152,7 +156,7 @@ func (p *nestedPlan) render(page int) string {
 // rowQuery asks for the given page of each list, for its row alone: the
 // parent is fetched by id through its type's get query, under alias rowN.
 func (p *nestedPlan) rowQuery(page int, lists []*nestedList) string {
-	p.setPage(0)
+	p.setPage(0, nil)
 	parts := make([]string, len(lists))
 	for i, l := range lists {
 		l.sel.head = withArg(p.base[l.sel], "page", fmt.Sprint(page))
@@ -188,17 +192,14 @@ func paginatorParts(s *selection) (info, data *selection) {
 	return info, data
 }
 
+// hasArg reports whether a field head passes the named argument.
 func hasArg(head, name string) bool {
-	_, args, ok := strings.Cut(head, "(")
-	if !ok {
+	doc, err := gqlparse.ParseQuery(&ast.Source{Input: "{ " + head + " }"})
+	if err != nil || len(doc.Operations) == 0 || len(doc.Operations[0].SelectionSet) == 0 {
 		return false
 	}
-	for _, arg := range strings.Split(strings.TrimSuffix(strings.TrimSpace(args), ")"), ",") {
-		if n, _, _ := strings.Cut(arg, ":"); strings.TrimSpace(n) == name {
-			return true
-		}
-	}
-	return false
+	field, ok := doc.Operations[0].SelectionSet[0].(*ast.Field)
+	return ok && field.Arguments.ForName(name) != nil
 }
 
 // withArg adds name: value to a field head, unless the head already passes it.
@@ -318,6 +319,13 @@ func (c *Client) completeNested(ctx context.Context, plan *nestedPlan, variables
 		}
 	}
 
+	// Rows appended above bring inner lists of their own, on their first page.
+	lists = plan.collectLists(data)
+	for key, l := range lists {
+		if _, cut := unfinished[key]; !cut && hasMore(l.list) {
+			unfinished[key] = "it is inside another paginated list"
+		}
+	}
 	for _, key := range sortedKeys(unfinished) {
 		reason, l := unfinished[key], lists[key]
 		items, _ := l.list["data"].([]any)
@@ -366,17 +374,25 @@ func (c *Client) nextPageByRow(ctx context.Context, plan *nestedPlan, page int, 
 			delete(pending, key)
 			continue
 		}
-		if appendPage(lists[i].list, more) {
+		if done, cut := appendPage(lists[i].list, more); done {
+			if cut != "" {
+				unfinished[key] = cut
+			}
 			delete(pending, key)
 		}
 	}
 	return nil
 }
 
-// nextPageWhole re-sends the whole query with every nested list on the given
-// page, and appends the pages of the pending lists, matching rows by id.
+// nextPageWhole re-sends the whole query with the pending lists on the given
+// page, and appends their pages, matching rows by id. Other lists stay on page
+// 1, so a row first seen on this page gets its own lists from their start.
 func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, variables map[string]any, pending map[string]*nestedList, unfinished map[string]string) error {
-	next, ok, err := c.followUp(ctx, plan.render(page), variables, unfinished, pending)
+	only := make(map[*selection]bool, len(pending))
+	for _, l := range pending {
+		only[l.sel] = true
+	}
+	next, ok, err := c.followUp(ctx, plan.render(page, only), variables, unfinished, pending)
 	if err != nil {
 		return err
 	}
@@ -392,7 +408,10 @@ func (c *Client) nextPageWhole(ctx context.Context, plan *nestedPlan, page int, 
 			delete(pending, key)
 			continue
 		}
-		if appendPage(l.list, more.list) {
+		if done, cut := appendPage(l.list, more.list); done {
+			if cut != "" {
+				unfinished[key] = cut
+			}
 			delete(pending, key)
 		}
 	}
@@ -452,17 +471,24 @@ func stopAll(unfinished map[string]string, reason string, pending ...map[string]
 	}
 }
 
-// appendPage appends more's items to list and reports whether list is now
-// complete.
-func appendPage(list, more map[string]any) bool {
+// appendPage appends more's items to list and reports whether list needs no
+// further page; cut says why it stays incomplete when more cannot show its end.
+func appendPage(list, more map[string]any) (done bool, cut string) {
 	items, _ := list["data"].([]any)
 	moreItems, _ := more["data"].([]any)
 	list["data"] = append(items, moreItems...)
-	if !hasMore(more) || len(moreItems) == 0 {
+	info, _ := more["paginatorInfo"].(map[string]any)
+	hasMorePages, known := info["hasMorePages"].(bool)
+	switch {
+	case !known:
+		return true, "a follow-up page did not say whether more items exist"
+	case !hasMorePages:
 		markComplete(list)
-		return true
+		return true, ""
+	case len(moreItems) == 0:
+		return true, "a follow-up page was empty but said more items exist"
 	}
-	return false
+	return false, ""
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -541,7 +567,7 @@ func NestedPageQuery(query string, page int) string {
 	if plan == nil {
 		return query
 	}
-	return plan.render(page)
+	return plan.render(page, nil)
 }
 
 // NestedRowQueries are the row-by-row follow-ups ExecuteFor may send for

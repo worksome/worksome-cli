@@ -211,6 +211,8 @@ func TestWithArg(t *testing.T) {
 		"registrations(first: 5)":                "registrations(first: 5)",
 		"r: registrations(orderBy: DATE)":        "r: registrations(orderBy: DATE, first: 100)",
 		"registrations(orderBy: DATE, first: 5)": "registrations(orderBy: DATE, first: 5)",
+		"registrations(orderBy: DATE first: 5)":  "registrations(orderBy: DATE first: 5)",
+		`registrations(search: "a, first: 1")`:   `registrations(search: "a, first: 1", first: 100)`,
 	}
 	for head, want := range tests {
 		if got := withArg(head, "first", "100"); got != want {
@@ -430,6 +432,112 @@ func TestExecuteFor_CancelledFollowUpFails(t *testing.T) {
 	}
 	if result != nil || warn.Len() != 0 {
 		t.Errorf("result = %v, warning = %q, want neither", result, warn.String())
+	}
+}
+
+var timesheetsPage = regexp.MustCompile(`timesheets\(first: (\d+)(?:, page: (\d+))?\)`)
+
+func pageArgs(re *regexp.Regexp, query string) (first, page int) {
+	first, page = 10, 1
+	if m := re.FindStringSubmatch(query); m != nil {
+		first, _ = strconv.Atoi(m[1])
+		if m[2] != "" {
+			page, _ = strconv.Atoi(m[2])
+		}
+	}
+	return first, page
+}
+
+// The whole-query fallback pages only the list it completes: a timesheet
+// first seen on page 2 gets its registrations from page 1, not page 2.
+func TestExecute_WholeQueryFallbackKeepsInnerListsOnTheirFirstPage(t *testing.T) {
+	const query = `query Hires { hires { paginatorInfo { total } data { id timesheets { paginatorInfo { total } data { id registrations { paginatorInfo { total } data { date } } } } } } }`
+	counts := make([]int, 150)
+	for i := range counts {
+		counts[i] = 3
+	}
+	counts[120] = 150
+	srv := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		var body graphqlRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request: %v", err)
+		}
+		tFirst, tPage := pageArgs(timesheetsPage, body.Query)
+		rFirst, rPage := pageArgs(registrationsPage, body.Query)
+		var rows []any
+		for i := (tPage - 1) * tFirst; i < len(counts) && i < tPage*tFirst; i++ {
+			items := []any{}
+			for j := (rPage - 1) * rFirst; j < counts[i] && j < rPage*rFirst; j++ {
+				items = append(items, map[string]any{"date": fmt.Sprintf("d%d", j)})
+			}
+			rows = append(rows, map[string]any{"id": strconv.Itoa(i), "registrations": map[string]any{
+				"paginatorInfo": map[string]any{"total": counts[i], "hasMorePages": rPage*rFirst < counts[i]},
+				"data":          items,
+			}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"hires": map[string]any{
+			"paginatorInfo": map[string]any{"total": 1},
+			"data": []any{map[string]any{"id": "h", "timesheets": map[string]any{
+				"paginatorInfo": map[string]any{"total": len(counts), "hasMorePages": tPage*tFirst < len(counts)},
+				"data":          rows,
+			}}},
+		}}})
+	})
+	defer srv.Close()
+	var warn bytes.Buffer
+	var result map[string]any
+	if err := New(srv.URL, "token", WithWarnWriter(&warn)).Execute(context.Background(), query, nil, &result); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	timesheets := result["hires"].(map[string]any)["data"].([]any)[0].(map[string]any)["timesheets"].(map[string]any)["data"].([]any)
+	if len(timesheets) != len(counts) {
+		t.Fatalf("timesheets = %d, want %d", len(timesheets), len(counts))
+	}
+	for i, ts := range timesheets {
+		regs := ts.(map[string]any)["registrations"].(map[string]any)
+		if got, want := len(regs["data"].([]any)), min(counts[i], nestedPageSize); got != want {
+			t.Fatalf("timesheet %d has %d registrations, want %d from page 1", i, got, want)
+		}
+		if _, ok := regs["paginatorInfo"].(map[string]any)["hasMorePages"]; ok {
+			t.Fatalf("timesheet %d paginatorInfo keeps hasMorePages, which the CLI added", i)
+		}
+	}
+	if want := "warning: hires.data[0].timesheets.data[120].registrations: only 100 of 150 items were fetched, because it is inside another paginated list"; !strings.Contains(warn.String(), want) {
+		t.Errorf("warning = %q, want %q", warn.String(), want)
+	}
+}
+
+// A follow-up page that cannot show the list ended keeps its items and warns.
+func TestExecute_FollowUpPageWithoutAnEndIsReported(t *testing.T) {
+	const query = `query Timesheets { timesheets { paginatorInfo { total } data { id registrations { paginatorInfo { total } data { date } } } } }`
+	for name, tc := range map[string]struct{ info, reason string }{
+		"empty page says more": {`{"total":150,"hasMorePages":true}`, "a follow-up page was empty but said more items exist"},
+		"hasMorePages missing": {`{"total":150}`, "a follow-up page did not say whether more items exist"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests := 0
+			srv := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				info, items := `{"total":150,"hasMorePages":true}`, `[{"date":"d0"}]`
+				if requests > 1 {
+					info, items = tc.info, `[]`
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"data":{"timesheets":{"paginatorInfo":{"total":1},"data":[{"id":"t","registrations":{"paginatorInfo":%s,"data":%s}}]}}}`, info, items)
+			})
+			defer srv.Close()
+			var warn bytes.Buffer
+			if err := New(srv.URL, "token", WithWarnWriter(&warn)).Execute(context.Background(), query, nil, nil); err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			if requests != 2 {
+				t.Errorf("sent %d requests, want 2", requests)
+			}
+			if want := "warning: timesheets.data[0].registrations: only 1 of 150 items were fetched, because " + tc.reason; !strings.Contains(warn.String(), want) {
+				t.Errorf("warning = %q, want %q", warn.String(), want)
+			}
+		})
 	}
 }
 
