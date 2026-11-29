@@ -212,6 +212,26 @@ output: name them in `--fields`. An *invoice* is what the company pays Worksome:
 settled on `markedPaidAt`. "What did we pay contractors" is payment requests.
 "What do we owe" is invoices. Do not add them together.
 
+**A mirrored hire is two hires.** In a mirror setup a middle company, usually
+an MSP, sits between the end client and the supplier. One engagement then has
+two legs. The *client leg* is the hire on the end client; `supplierHire` points
+to the other leg. The *supplier leg* is the hire on the middle company, derived
+from the client leg; `sourceHire` points back to it and `endClient` names the
+end client. `hasUnactedClientChanges` and `hasUnactedClientTermination` on the
+supplier leg say that the client leg changed or ended early and the supplier leg
+does not reflect it yet. Payment requests mirror the other way round: the
+middle company's request is the source and `clientPaymentRequest` points to the
+end client's copy, which has `sourcePaymentRequest`. The two legs carry
+different amounts, because the middle company adds its margin. Each link
+resolves only for a viewer on a company at one end of it. A viewer that sees
+both legs gets every engagement twice: before counting hires, drop the rows
+with a `sourceHire`; before summing the end client's spend, drop the payment
+requests with a `clientPaymentRequest`.
+
+```bash
+worksome hires list --fields id,company.name,endClient.name,sourceHire.id,supplierHire.id
+```
+
 **`isOverDue` on an invoice is computed from `dueDate` alone.** It is `true` on
 invoices that were paid early. For "what is actually overdue" use
 `grossOpenAmount > 0` and `dueDate` before today.
