@@ -15,7 +15,7 @@ import (
 )
 
 // setupTestEnv points HOME at a temp dir, clears Worksome env vars, and writes
-// a config with "default" and "stage" profiles pointing at a stub API that
+// a config with "default" and "sandbox" profiles pointing at a stub API that
 // always rejects the token (a GraphQL error is not retried, so tests stay fast).
 // Returns the config path and the stub endpoint URL.
 func setupTestEnv(t *testing.T) (configPath, endpoint string) {
@@ -37,7 +37,7 @@ func setupTestEnv(t *testing.T) (configPath, endpoint string) {
 		CurrentProfile: "default",
 		Profiles: map[string]config.Profile{
 			"default": {Token: "default-token-1234", Endpoint: srv.URL},
-			"stage":   {Token: "stage-token-5678", Endpoint: srv.URL},
+			"sandbox": {Token: "sandbox-token-5678", Endpoint: srv.URL},
 		},
 	}
 
@@ -91,21 +91,21 @@ func TestAuthStatusResolvesProfile(t *testing.T) {
 	}{
 		{
 			name:        "profile flag beats config",
-			args:        []string{"--profile", "stage", "auth", "status"},
-			wantProfile: "stage",
-			wantToken:   "stage-token-5678",
+			args:        []string{"--profile", "sandbox", "auth", "status"},
+			wantProfile: "sandbox",
+			wantToken:   "sandbox-token-5678",
 		},
 		{
 			name:        "WORKSOME_PROFILE env beats config",
 			args:        []string{"auth", "status"},
-			envProfile:  "stage",
-			wantProfile: "stage",
-			wantToken:   "stage-token-5678",
+			envProfile:  "sandbox",
+			wantProfile: "sandbox",
+			wantToken:   "sandbox-token-5678",
 		},
 		{
 			name:        "profile flag beats env",
 			args:        []string{"--profile", "default", "auth", "status"},
-			envProfile:  "stage",
+			envProfile:  "sandbox",
 			wantProfile: "default",
 			wantToken:   "default-token-1234",
 		},
@@ -155,16 +155,16 @@ func TestAuthLogoutResolvesProfile(t *testing.T) {
 	}{
 		{
 			name:        "no arg uses profile flag",
-			args:        []string{"--profile", "stage", "auth", "logout"},
-			wantRemoved: "stage",
+			args:        []string{"--profile", "sandbox", "auth", "logout"},
+			wantRemoved: "sandbox",
 			wantKept:    "default",
 			wantCurrent: "default",
 		},
 		{
 			name:        "no arg uses WORKSOME_PROFILE env",
 			args:        []string{"auth", "logout"},
-			envProfile:  "stage",
-			wantRemoved: "stage",
+			envProfile:  "sandbox",
+			wantRemoved: "sandbox",
 			wantKept:    "default",
 			wantCurrent: "default",
 		},
@@ -172,13 +172,13 @@ func TestAuthLogoutResolvesProfile(t *testing.T) {
 			name:        "no arg falls back to config current_profile",
 			args:        []string{"auth", "logout"},
 			wantRemoved: "default",
-			wantKept:    "stage",
+			wantKept:    "sandbox",
 			wantCurrent: "",
 		},
 		{
 			name:        "positional arg beats profile flag",
-			args:        []string{"--profile", "default", "auth", "logout", "stage"},
-			wantRemoved: "stage",
+			args:        []string{"--profile", "default", "auth", "logout", "sandbox"},
+			wantRemoved: "sandbox",
 			wantKept:    "default",
 			wantCurrent: "default",
 		},
@@ -237,21 +237,21 @@ func TestAuthLoginShorthandFlags(t *testing.T) {
 func TestLoginEndpointPrecedence(t *testing.T) {
 	t.Setenv("WORKSOME_ENDPOINT", "")
 	cfg := &config.Config{Profiles: map[string]config.Profile{
-		"stage": {Endpoint: "https://sandbox.example.test/graphql"},
+		"sandbox": {Endpoint: "https://sandbox.example.test/graphql"},
 	}}
 
 	if got := loginEndpoint(cfg, "default", ""); got != config.DefaultEndpoint {
 		t.Errorf("nothing set: got %q, want default", got)
 	}
-	if got := loginEndpoint(cfg, "stage", ""); got != "https://sandbox.example.test/graphql" {
+	if got := loginEndpoint(cfg, "sandbox", ""); got != "https://sandbox.example.test/graphql" {
 		t.Errorf("existing profile endpoint ignored: got %q", got)
 	}
 
 	t.Setenv("WORKSOME_ENDPOINT", "https://env.example.test/graphql")
-	if got := loginEndpoint(cfg, "stage", ""); got != "https://env.example.test/graphql" {
+	if got := loginEndpoint(cfg, "sandbox", ""); got != "https://env.example.test/graphql" {
 		t.Errorf("WORKSOME_ENDPOINT must beat the stored profile: got %q", got)
 	}
-	if got := loginEndpoint(cfg, "stage", "https://flag.example.test/graphql"); got != "https://flag.example.test/graphql" {
+	if got := loginEndpoint(cfg, "sandbox", "https://flag.example.test/graphql"); got != "https://flag.example.test/graphql" {
 		t.Errorf("--endpoint must beat everything: got %q", got)
 	}
 }

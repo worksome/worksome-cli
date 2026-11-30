@@ -268,16 +268,41 @@ If the CLI prints another port, forward that port instead.
 Browser sign-in uses a first-party public OAuth client that the platform
 registers. It signs in on the app host of the profile's endpoint:
 
-| Endpoint host                                         | Signs in at                               |
-|-------------------------------------------------------|-------------------------------------------|
-| `api.worksome.com` (production)                       | `use.worksome.com`                        |
-| `<name>-api.<…>.worksome.com`, e.g. `stage-api.worksome.com` | `<name>.<…>.worksome.com`, e.g. `stage.worksome.com` |
-| any other `*.worksome.com` host                       | the same host                             |
+| Endpoint host                                         | Signs in at                    |
+|-------------------------------------------------------|--------------------------------|
+| `api.worksome.com` or `use.worksome.com` (production) | `use.worksome.com`             |
+| a host in `~/.worksome/hosts.yaml` (see below)        | the app host of that entry     |
 
-The CLI derives these URLs only for `*.worksome.com` hosts, so a mistyped
-endpoint never receives your session. For any other endpoint, for example a
-local platform, set both `WORKSOME_OAUTH_AUTHORIZE_URL` and
-`WORKSOME_OAUTH_TOKEN_URL`. `WORKSOME_OAUTH_CLIENT_ID` overrides the client.
+The CLI derives these URLs only for these hosts, so a mistyped endpoint never receives
+your session. For any other endpoint, for example a local platform, set both
+`WORKSOME_OAUTH_AUTHORIZE_URL` and `WORKSOME_OAUTH_TOKEN_URL`.
+`WORKSOME_OAUTH_CLIENT_ID` overrides the client.
+
+#### Other Worksome hosts
+
+The optional file `~/.worksome/hosts.yaml` adds hosts to the table above. Each
+entry pairs an API host with the app host that serves its sign-in:
+
+```yaml
+hosts:
+  - api: <api-host>
+    app: <app-host>
+  - api: "*-api.<domain>"
+    app: "*.<domain>"
+```
+
+Write host names only, without a scheme, port or path. The CLI compares them
+without regard to case. An endpoint on either host signs in at the app host.
+
+A wildcard entry covers many hosts. The `*` must be at the start of the first
+label, in both `api` and `app`. It matches one part of a name that is not empty
+and has no dots. The CLI puts the matched text in place of the `*` in `app`. For
+example, `name-api.<domain>` signs in at `name.<domain>`. An exact entry has
+priority over a wildcard entry.
+
+If the file is not there, the CLI uses only production. If the file is not
+valid, sign-in on a host that is not in the table above stops with an error.
+Worksome employees get this file through internal channels.
 
 #### Sandboxes and other non-production platforms
 
@@ -287,9 +312,9 @@ the CLI cannot answer that prompt for the token exchange. Put the credentials
 in the token URL; the CLI sends them as Basic authentication:
 
 ```bash
-export WORKSOME_OAUTH_TOKEN_URL='https://<user>:<password>@<sandbox>.sand.hz.worksome.com/oauth/token'
+export WORKSOME_OAUTH_TOKEN_URL='https://<user>:<password>@<sandbox-app-host>/oauth/token'
 worksome auth login --browser --profile sandbox \
-  --endpoint https://<sandbox>-api.sand.hz.worksome.com/graphql
+  --endpoint https://<sandbox-api-host>/graphql
 ```
 
 The profile stores this token URL, credentials included, to renew the session.
@@ -326,8 +351,8 @@ Multiple profiles are supported for different accounts or environments:
 
 ```bash
 worksome auth login                    # Default profile
-worksome --profile staging auth login  # Named profile
-worksome --profile staging hires list  # Use a specific profile
+worksome --profile sandbox auth login  # Named profile
+worksome --profile sandbox hires list  # Use a specific profile
 ```
 
 ## Usage

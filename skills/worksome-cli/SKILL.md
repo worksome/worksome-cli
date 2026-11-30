@@ -187,7 +187,7 @@ see it anyway.
 **Profiles and endpoints.** Default endpoint is
 `https://api.worksome.com/graphql` — production. `--profile <name>` selects a
 saved profile; `--endpoint <url>` overrides for one call. If the user mentions
-staging or a sandbox, ask which endpoint rather than assuming.
+a sandbox or another environment, ask which endpoint rather than assuming.
 
 ## Traps: fields that look right and are not
 
