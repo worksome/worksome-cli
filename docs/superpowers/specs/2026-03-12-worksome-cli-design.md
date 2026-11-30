@@ -53,9 +53,9 @@ profiles:
   default:
     token: "wks_pat_abc123..."
     endpoint: "https://api.worksome.com/graphql"
-  staging:
+  sandbox:
     token: "wks_pat_xyz789..."
-    endpoint: "https://api.staging.worksome.com/graphql"
+    endpoint: "https://<sandbox-api-host>/graphql"
 current_profile: default
 ```
 

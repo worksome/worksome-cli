@@ -258,7 +258,7 @@ func TestParseOperation_DataFieldWithoutPaginatorInfo(t *testing.T) {
 }
 
 // A paginated relation brings its row's id along, so later pages can be
-// matched to the row (JIRA-18748); the output filter drops it again.
+// matched to the row; the output filter drops it again.
 func TestSelectFields_RelationAddsRowID(t *testing.T) {
 	if got := mustSelect(t, "registrations.date"); !strings.Contains(got, "data { registrations { paginatorInfo { total } data { date } } id }") {
 		t.Errorf("selectFields() = %s, want id added beside registrations", got)

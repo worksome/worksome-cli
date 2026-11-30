@@ -38,27 +38,37 @@ func oauthConfig(endpoint string) (oauth.Config, error) {
 	}, nil
 }
 
-// oauthURLs maps a Worksome GraphQL endpoint to the app host that serves its OAuth: <label>-api.<domain> to <label>.<domain>, api.worksome.com to use.worksome.com.
+// oauthURLs maps a Worksome GraphQL endpoint to the app host that serves its OAuth: production and hosts-file entries.
 // Any other host is refused, so a mistyped or foreign endpoint never receives the code, the verifier or the refresh token.
 func oauthURLs(endpoint string) (authorize, token string, err error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return "", "", fmt.Errorf("parsing endpoint: %w", err)
 	}
-	host := strings.ToLower(u.Hostname())
-	if !strings.HasSuffix(host, ".worksome.com") {
-		return "", "", fmt.Errorf("%q is not a Worksome host, so its OAuth URLs cannot be derived: set WORKSOME_OAUTH_AUTHORIZE_URL and WORKSOME_OAUTH_TOKEN_URL", u.Hostname())
-	}
-	label, rest, _ := strings.Cut(host, ".")
-	host = strings.TrimSuffix(label, "-api") + "." + rest
-	if host == "api.worksome.com" {
-		host = productionOAuthHost
+	host, ok := knownAppHost(u.Hostname())
+	if !ok {
+		hosts, err := config.LoadHosts()
+		if err != nil {
+			return "", "", err
+		}
+		if host, ok = config.AppHostFor(hosts, u.Hostname()); !ok {
+			return "", "", fmt.Errorf("%q is not a known Worksome host, so its OAuth URLs cannot be derived: add it to %s or set WORKSOME_OAUTH_AUTHORIZE_URL and WORKSOME_OAUTH_TOKEN_URL", u.Hostname(), config.HostsPathHint)
+		}
 	}
 	if port := u.Port(); port != "" {
 		host = net.JoinHostPort(host, port)
 	}
 	base := u.Scheme + "://" + host
 	return base + "/oauth/authorize", base + "/oauth/token", nil
+}
+
+// knownAppHost returns the OAuth app host for production hosts.
+func knownAppHost(host string) (string, bool) {
+	switch strings.ToLower(host) {
+	case "api.worksome.com", productionOAuthHost:
+		return productionOAuthHost, true
+	}
+	return "", false
 }
 
 // sessionOAuthConfig is where p's session renews: the issuer stored at login, or production for profiles saved before it was stored.

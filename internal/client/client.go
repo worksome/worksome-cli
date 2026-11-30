@@ -609,20 +609,18 @@ func (c *Client) doRequest(ctx context.Context, payload []byte) ([]byte, error) 
 	return body, nil
 }
 
-// apiHostHint turns a Worksome UI endpoint into its API counterpart
-// ("demo.sand.aws…" -> "demo-api.sand.aws…"), or "" when there is nothing to
-// suggest.
+// apiHostHint turns the production app endpoint into its API counterpart
+// ("use.worksome.com" -> "api.worksome.com"), or "" when there is nothing to suggest.
 func apiHostHint(endpoint string) string {
 	u, err := url.Parse(endpoint)
-	// Hosts are case-insensitive, so match and rebuild on a lowered copy.
-	if err != nil || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".worksome.com") {
+	if err != nil || !strings.EqualFold(u.Hostname(), "use.worksome.com") {
 		return ""
 	}
-	label, rest, ok := strings.Cut(strings.ToLower(u.Host), ".")
-	if !ok || label == "api" || strings.HasSuffix(label, "-api") {
-		return ""
+	host := "api.worksome.com"
+	if port := u.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
 	}
-	u.Host = label + "-api." + rest
+	u.Host = host
 	// The endpoint may carry basic-auth credentials; the hint is shown to the user.
 	u.User = nil
 	u.RawQuery = ""

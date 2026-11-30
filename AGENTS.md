@@ -108,8 +108,9 @@ Tests are in:
 - `internal/client/nested_test.go` — completing nested paginated lists, follow-up budget, failed and cancelled follow-ups
 - `internal/generated/queries/fieldschema_test.go` — `--fields` through real generated queriers, wire queries validated against the vendored schema (`go test ./internal/generated/queries/`)
 - `internal/config/config_test.go` — Config load/save, token precedence, file permissions, atomic replace on save, the config lock
+- `internal/config/hosts_test.go` — Private hosts file `~/.worksome/hosts.yaml`: missing, valid, malformed, case-insensitive lookup, wildcard entries
 - `internal/oauth/*_test.go` — Browser sign-in: PKCE, loopback listener, token exchange and refresh, https-only URLs
-- `cmd/worksome/oauth_config_test.go` — OAuth URLs per endpoint (gateway to app host, non-Worksome hosts refused), where a session renews, concurrent renewal, `auth login` flags
+- `cmd/worksome/oauth_config_test.go` — OAuth URLs per endpoint (production and hosts-file entries; every other host refused), where a session renews, concurrent renewal, `auth login` flags
 - `internal/output/output_test.go` — JSON/table formatting, TTY detection
 - `cmd/worksome/status_test.go` — Status feed parsing, ordering and rendering (`go test ./cmd/worksome/ -run Status`)
 - `cmd/worksome/session_test.go` — Browser-session lifecycle: the sign-in hint on `Unauthenticated`, keeping a valid token when renewal cannot reach Worksome, `auth status` renewing first and exiting non-zero (`go test ./cmd/worksome/ -run 'Session|Renewal|AuthStatus'`)

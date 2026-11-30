@@ -91,8 +91,8 @@ Credentials are stored in ~/.worksome/config.yaml with restricted permissions.`,
   # Browser sign-in, printing the URL instead of opening a browser
   worksome auth login --no-browser
 
-  # A second profile against another platform
-  worksome auth login --profile staging --endpoint https://stage.worksome.com/web-api/v2/graphql`,
+  # A second profile against a sandbox
+  worksome auth login --profile sandbox --endpoint https://<sandbox-api-host>/graphql`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
 			if err != nil {

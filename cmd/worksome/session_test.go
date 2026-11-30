@@ -12,7 +12,7 @@ import (
 	"github.com/worksome/worksome-cli/internal/config"
 )
 
-const sessionEndedStage = "Your session has ended. Run `worksome auth login --browser --profile stage`."
+const sessionEndedSandbox = "Your session has ended. Run `worksome auth login --browser --profile sandbox`."
 
 // sessionAPI is a GraphQL stub that accepts only the bearer token accept and refuses any other as the gateway does.
 func sessionAPI(t *testing.T, accept string) string {
@@ -49,7 +49,7 @@ func unreachableURL(t *testing.T) string {
 	return srv.URL
 }
 
-// sessionEnv saves a config whose current profile "stage" is a browser session holding acc-0/ref-0, plus a "pat" profile.
+// sessionEnv saves a config whose current profile "sandbox" is a browser session holding acc-0/ref-0, plus a "pat" profile.
 func sessionEnv(t *testing.T, api, tokenURL string, expiry time.Time) {
 	t.Helper()
 	clearOAuthEnv(t)
@@ -60,8 +60,8 @@ func sessionEnv(t *testing.T, api, tokenURL string, expiry time.Time) {
 	t.Setenv("WORKSOME_ENDPOINT", "")
 	t.Setenv("WORKSOME_PROFILE", "")
 
-	cfg := &config.Config{CurrentProfile: "stage", Profiles: map[string]config.Profile{
-		"stage": {
+	cfg := &config.Config{CurrentProfile: "sandbox", Profiles: map[string]config.Profile{
+		"sandbox": {
 			Token: "acc-0", RefreshToken: "ref-0", ExpiresAt: expiry.UTC().Format(time.RFC3339),
 			Endpoint: api, OAuthTokenURL: tokenURL, OAuthClientID: "cid",
 		},
@@ -108,8 +108,8 @@ func TestUnauthenticatedBrowserSessionSaysHowToSignIn(t *testing.T) {
 				t.Fatal("expected the API to refuse the token")
 			}
 			if tt.ended {
-				if err.Error() != sessionEndedStage {
-					t.Errorf("error = %q, want %q", err, sessionEndedStage)
+				if err.Error() != sessionEndedSandbox {
+					t.Errorf("error = %q, want %q", err, sessionEndedSandbox)
 				}
 				return
 			}
@@ -136,10 +136,10 @@ func TestRenewalFailureKeepsAValidToken(t *testing.T) {
 		{name: "token endpoint unreachable, token expired", tokenURL: unreachableURL, expiry: -time.Hour, wantErr: "renewing session"},
 		{name: "refresh token revoked, token still valid", tokenURL: func(t *testing.T) string {
 			return tokenEndpoint(t, http.StatusBadRequest, invalidGrant)
-		}, expiry: time.Hour, wantErr: sessionEndedStage},
+		}, expiry: time.Hour, wantErr: sessionEndedSandbox},
 		{name: "refresh token revoked, token expired", tokenURL: func(t *testing.T) string {
 			return tokenEndpoint(t, http.StatusBadRequest, invalidGrant)
-		}, expiry: -time.Hour, wantErr: sessionEndedStage},
+		}, expiry: -time.Hour, wantErr: sessionEndedSandbox},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,9 +151,9 @@ func TestRenewalFailureKeepsAValidToken(t *testing.T) {
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Errorf("the current token should still be used, got %v", err)
-			case tt.wantErr == sessionEndedStage && (err == nil || err.Error() != sessionEndedStage):
-				t.Errorf("error = %v, want %q", err, sessionEndedStage)
-			case tt.wantErr != "" && tt.wantErr != sessionEndedStage:
+			case tt.wantErr == sessionEndedSandbox && (err == nil || err.Error() != sessionEndedSandbox):
+				t.Errorf("error = %v, want %q", err, sessionEndedSandbox)
+			case tt.wantErr != "" && tt.wantErr != sessionEndedSandbox:
 				if err == nil || isSessionEnded(err) || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Errorf("error = %v, want a renewal error that does not claim the session ended", err)
 				}
@@ -183,12 +183,12 @@ func TestAuthStatusRenewsFirstAndFailsWhenRefused(t *testing.T) {
 			tokenURL: func(t *testing.T) string {
 				return tokenEndpoint(t, http.StatusBadRequest, `{"error":"invalid_grant","error_description":"The refresh token is invalid."}`)
 			},
-			expiry: -time.Hour, wantErr: sessionEndedStage,
+			expiry: -time.Hour, wantErr: sessionEndedSandbox,
 		},
 		{
 			name: "browser session refused by the API", args: []string{"auth", "status"}, api: "nothing",
 			tokenURL: unreachableURL, expiry: 10 * 24 * time.Hour,
-			wantErr: sessionEndedStage, wantStatus: "Status:   Invalid or expired token",
+			wantErr: sessionEndedSandbox, wantStatus: "Status:   Invalid or expired token",
 		},
 		{
 			name: "personal access token refused by the API", args: []string{"--profile", "pat", "auth", "status"}, api: "nothing",
@@ -206,9 +206,9 @@ func TestAuthStatusRenewsFirstAndFailsWhenRefused(t *testing.T) {
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Errorf("auth status failed: %v", err)
-			case tt.wantErr == sessionEndedStage && (err == nil || err.Error() != sessionEndedStage):
-				t.Errorf("error = %v, want %q", err, sessionEndedStage)
-			case tt.wantErr != "" && tt.wantErr != sessionEndedStage && (err == nil || isSessionEnded(err) || !strings.Contains(err.Error(), tt.wantErr)):
+			case tt.wantErr == sessionEndedSandbox && (err == nil || err.Error() != sessionEndedSandbox):
+				t.Errorf("error = %v, want %q", err, sessionEndedSandbox)
+			case tt.wantErr != "" && tt.wantErr != sessionEndedSandbox && (err == nil || isSessionEnded(err) || !strings.Contains(err.Error(), tt.wantErr)):
 				t.Errorf("error = %v, want the API's %q", err, tt.wantErr)
 			}
 			if !strings.Contains(out, tt.wantStatus) {

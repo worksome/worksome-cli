@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,20 +23,50 @@ func clearOAuthEnv(t *testing.T) {
 	}
 }
 
+// withHostsFile points HOME at a temp dir whose ~/.worksome/hosts.yaml holds content; empty content means no file.
+func withHostsFile(t *testing.T, content string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if content == "" {
+		return
+	}
+	dir := filepath.Join(home, ".worksome")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hosts.yaml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const testHostsFile = `hosts:
+  - api: gateway.example.test
+    app: App.Example.Test
+  - api: "*-api.sandboxes.example.test"
+    app: "*.sandboxes.example.test"
+`
+
 func TestOAuthURLsFollowTheEndpoint(t *testing.T) {
+	withHostsFile(t, testHostsFile)
 	tests := []struct {
 		name, endpoint, base string
 	}{
 		{"production gateway", config.DefaultEndpoint, "https://use.worksome.com"},
 		{"production gateway, other path", "https://api.worksome.com/other", "https://use.worksome.com"},
 		{"production gateway, mixed case", "https://API.Worksome.com/graphql", "https://use.worksome.com"},
-		{"production app host", "https://use.worksome.com/web-api/v2/graphql", "https://use.worksome.com"},
-		{"stage gateway", "https://stage-api.worksome.com/graphql", "https://stage.worksome.com"},
-		{"stage app host", "https://stage.worksome.com/web-api/v2/graphql", "https://stage.worksome.com"},
-		{"sandbox gateway", "https://demo-api.sand.hz.worksome.com/graphql", "https://demo.sand.hz.worksome.com"},
-		{"sandbox app host", "https://demo.sand.hz.worksome.com/web-api/v2/graphql", "https://demo.sand.hz.worksome.com"},
-		{"port kept", "https://demo-api.sand.hz.worksome.com:8443/graphql", "https://demo.sand.hz.worksome.com:8443"},
-		{"basic-auth credentials dropped", "https://user:secret@demo-api.sand.hz.worksome.com/graphql", "https://demo.sand.hz.worksome.com"},
+		{"production app host", "https://use.worksome.com/graphql", "https://use.worksome.com"},
+		{"port kept", "https://api.worksome.com:8443/graphql", "https://use.worksome.com:8443"},
+		{"basic-auth credentials dropped", "https://user:secret@api.worksome.com/graphql", "https://use.worksome.com"},
+		{"wildcard api host", "https://my-sandbox-api.sandboxes.example.test/graphql", "https://my-sandbox.sandboxes.example.test"},
+		{"wildcard api host, mixed case", "https://My-Sandbox-API.Sandboxes.example.test/graphql", "https://my-sandbox.sandboxes.example.test"},
+		{"wildcard app host", "https://my-sandbox.sandboxes.example.test/graphql", "https://my-sandbox.sandboxes.example.test"},
+		{"wildcard port kept", "https://my-sandbox-api.sandboxes.example.test:8443/graphql", "https://my-sandbox.sandboxes.example.test:8443"},
+		{"hosts-file api host", "https://gateway.example.test/graphql", "https://app.example.test"},
+		{"hosts-file api host, mixed case", "https://Gateway.Example.Test/graphql", "https://app.example.test"},
+		{"hosts-file app host", "https://app.example.test/graphql", "https://app.example.test"},
+		{"hosts-file port kept", "https://gateway.example.test:8443/graphql", "https://app.example.test:8443"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,9 +82,17 @@ func TestOAuthURLsFollowTheEndpoint(t *testing.T) {
 }
 
 // Deriving OAuth URLs for any host would hand that host the code, the verifier and every refresh token.
-func TestOAuthURLsRefuseHostsOutsideWorksome(t *testing.T) {
+func TestOAuthURLsRefuseUnknownHosts(t *testing.T) {
+	withHostsFile(t, testHostsFile)
 	for _, endpoint := range []string{
-		"https://staging.example.test/web-api/v2/graphql",
+		"https://other.example.test/graphql",
+		"https://other-api.worksome.com/graphql",
+		"https://other.worksome.com/graphql",
+		"https://my-sandbox-api.elsewhere.example.test/graphql",
+		"https://a.b.sandboxes.example.test/graphql",
+		"https://a.b-api.sandboxes.example.test/graphql",
+		"https://-api.sandboxes.example.test/graphql",
+		"https://sandboxes.example.test/graphql",
 		"https://worksome.com/graphql",
 		"https://evilworksome.com/graphql",
 		"https://api.worksome.com.example.test/graphql",
@@ -61,22 +100,37 @@ func TestOAuthURLsRefuseHostsOutsideWorksome(t *testing.T) {
 		"not a url",
 		"",
 	} {
-		if a, tok, err := oauthURLs(endpoint); err == nil || !strings.Contains(err.Error(), "WORKSOME_OAUTH_AUTHORIZE_URL") {
+		a, tok, err := oauthURLs(endpoint)
+		if err == nil || !strings.Contains(err.Error(), "WORKSOME_OAUTH_AUTHORIZE_URL") {
 			t.Errorf("oauthURLs(%q) = %q, %q, %v; want an error naming the overrides", endpoint, a, tok, err)
 		}
+		if err != nil && endpoint != "not a url" && !strings.Contains(err.Error(), "~/.worksome/hosts.yaml") {
+			t.Errorf("oauthURLs(%q) error = %v; want it to name the hosts file", endpoint, err)
+		}
+	}
+}
+
+func TestOAuthURLsReportAMalformedHostsFile(t *testing.T) {
+	withHostsFile(t, "hosts: [")
+	if _, _, err := oauthURLs("https://gateway.example.test/graphql"); err == nil || !strings.Contains(err.Error(), "hosts file") {
+		t.Errorf("oauthURLs() error = %v; want the malformed hosts file reported", err)
+	}
+	if _, _, err := oauthURLs(config.DefaultEndpoint); err != nil {
+		t.Errorf("production must not depend on the hosts file, got %v", err)
 	}
 }
 
 func TestOAuthConfigDefaultsAndOverrides(t *testing.T) {
 	clearOAuthEnv(t)
-	cfg, err := oauthConfig("https://stage-api.worksome.com/graphql")
+	withHostsFile(t, testHostsFile)
+	cfg, err := oauthConfig("https://my-sandbox-api.sandboxes.example.test/graphql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.ClientID != defaultOAuthClientID {
 		t.Errorf("ClientID = %q, want the first-party client", cfg.ClientID)
 	}
-	if cfg.TokenURL != "https://stage.worksome.com/oauth/token" {
+	if cfg.TokenURL != "https://my-sandbox.sandboxes.example.test/oauth/token" {
 		t.Errorf("TokenURL = %q", cfg.TokenURL)
 	}
 
@@ -93,7 +147,7 @@ func TestOAuthConfigDefaultsAndOverrides(t *testing.T) {
 }
 
 func TestOAuthConfigForAForeignHostNeedsBothOverrides(t *testing.T) {
-	const endpoint = "https://platform.example.test/web-api/v2/graphql"
+	const endpoint = "https://platform.example.test/graphql"
 	tests := []struct {
 		name, authorize, token string
 		wantErr                bool
@@ -106,11 +160,12 @@ func TestOAuthConfigForAForeignHostNeedsBothOverrides(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			clearOAuthEnv(t)
+			withHostsFile(t, "")
 			t.Setenv("WORKSOME_OAUTH_AUTHORIZE_URL", tt.authorize)
 			t.Setenv("WORKSOME_OAUTH_TOKEN_URL", tt.token)
 			cfg, err := oauthConfig(endpoint)
 			if tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), "not a Worksome host") {
+				if err == nil || !strings.Contains(err.Error(), "not a known Worksome host") {
 					t.Errorf("oauthConfig() = %+v, %v; want the foreign host refused", cfg, err)
 				}
 				return
@@ -125,34 +180,36 @@ func TestOAuthConfigForAForeignHostNeedsBothOverrides(t *testing.T) {
 // One override on a Worksome host keeps the other URL derived, e.g. a sandbox token URL that carries basic-auth credentials.
 func TestOAuthConfigMixesOneOverrideWithTheDerivedURL(t *testing.T) {
 	clearOAuthEnv(t)
-	t.Setenv("WORKSOME_OAUTH_TOKEN_URL", "https://user:secret@demo.sand.hz.worksome.com/oauth/token")
-	cfg, err := oauthConfig("https://demo-api.sand.hz.worksome.com/graphql")
+	withHostsFile(t, testHostsFile)
+	t.Setenv("WORKSOME_OAUTH_TOKEN_URL", "https://user:secret@my-sandbox.sandboxes.example.test/oauth/token")
+	cfg, err := oauthConfig("https://my-sandbox-api.sandboxes.example.test/graphql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AuthorizeURL != "https://demo.sand.hz.worksome.com/oauth/authorize" || cfg.TokenURL != "https://user:secret@demo.sand.hz.worksome.com/oauth/token" {
+	if cfg.AuthorizeURL != "https://my-sandbox.sandboxes.example.test/oauth/authorize" || cfg.TokenURL != "https://user:secret@my-sandbox.sandboxes.example.test/oauth/token" {
 		t.Errorf("oauthConfig() = %+v", cfg)
 	}
 }
 
-// A staging session used to renew against production, sending its refresh token there.
+// A sandbox session used to renew against production, sending its refresh token there.
 func TestSessionRenewsWhereItWasIssued(t *testing.T) {
 	clearOAuthEnv(t)
-	ocfg, err := oauthConfig("https://stage-api.worksome.com/graphql")
+	withHostsFile(t, testHostsFile)
+	ocfg, err := oauthConfig("https://my-sandbox-api.sandboxes.example.test/graphql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := sessionProfile("https://stage-api.worksome.com/graphql", ocfg, oauth.Token{AccessToken: "a", RefreshToken: "r"})
-	if got := sessionOAuthConfig(p); got.TokenURL != "https://stage.worksome.com/oauth/token" || got.ClientID != defaultOAuthClientID {
-		t.Errorf("staging session renews at %+v", got)
+	p := sessionProfile("https://my-sandbox-api.sandboxes.example.test/graphql", ocfg, oauth.Token{AccessToken: "a", RefreshToken: "r"})
+	if got := sessionOAuthConfig(p); got.TokenURL != "https://my-sandbox.sandboxes.example.test/oauth/token" || got.ClientID != defaultOAuthClientID {
+		t.Errorf("sandbox session renews at %+v", got)
 	}
 
 	t.Setenv("WORKSOME_OAUTH_TOKEN_URL", "https://elsewhere.example.test/oauth/token")
-	if got := sessionOAuthConfig(p); got.TokenURL != "https://stage.worksome.com/oauth/token" {
+	if got := sessionOAuthConfig(p); got.TokenURL != "https://my-sandbox.sandboxes.example.test/oauth/token" {
 		t.Errorf("a stored issuer must win over a later environment override, got %q", got.TokenURL)
 	}
 
-	legacy := config.Profile{Token: "a", RefreshToken: "r", Endpoint: "https://stage-api.worksome.com/graphql"}
+	legacy := config.Profile{Token: "a", RefreshToken: "r", Endpoint: "https://my-sandbox-api.sandboxes.example.test/graphql"}
 	if got := sessionOAuthConfig(legacy); got.TokenURL != "https://elsewhere.example.test/oauth/token" {
 		t.Errorf("a profile without a stored issuer keeps the old behaviour, got %q", got.TokenURL)
 	}
@@ -194,8 +251,8 @@ func TestRenewSessionSerialisesConcurrentProcesses(t *testing.T) {
 	srv, calls := rotatingTokenServer(t)
 
 	expired := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	seed := &config.Config{CurrentProfile: "stage", Profiles: map[string]config.Profile{
-		"stage": {Token: "acc-0", RefreshToken: "ref-0", ExpiresAt: expired, Endpoint: "https://stage.example.test/web-api/v2/graphql", OAuthTokenURL: srv.URL, OAuthClientID: "cid"},
+	seed := &config.Config{CurrentProfile: "sandbox", Profiles: map[string]config.Profile{
+		"sandbox": {Token: "acc-0", RefreshToken: "ref-0", ExpiresAt: expired, Endpoint: "https://sandbox.example.test/graphql", OAuthTokenURL: srv.URL, OAuthClientID: "cid"},
 	}}
 	if err := seed.SaveTo(filepath.Join(home, ".worksome", "config.yaml")); err != nil {
 		t.Fatal(err)
@@ -212,8 +269,8 @@ func TestRenewSessionSerialisesConcurrentProcesses(t *testing.T) {
 				errs[i] = err
 				return
 			}
-			errs[i] = renewSession(context.Background(), cfg, "stage")
-			tokens[i] = cfg.Profiles["stage"].Token
+			errs[i] = renewSession(context.Background(), cfg, "sandbox")
+			tokens[i] = cfg.Profiles["sandbox"].Token
 		})
 	}
 	wg.Wait()
@@ -233,7 +290,7 @@ func TestRenewSessionSerialisesConcurrentProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := saved.Profiles["stage"]; p.RefreshToken != "ref-1" || p.OAuthTokenURL != srv.URL {
+	if p := saved.Profiles["sandbox"]; p.RefreshToken != "ref-1" || p.OAuthTokenURL != srv.URL {
 		t.Errorf("saved profile = %+v", p)
 	}
 }
@@ -256,7 +313,7 @@ func TestAuthLoginBrowserFlagsExcludeTokenFlags(t *testing.T) {
 func TestAuthLoginBrowserRefusesForeignEndpointBeforeSignIn(t *testing.T) {
 	setupTestEnv(t)
 	clearOAuthEnv(t)
-	err := runRootCmd("auth", "login", "--no-browser", "--endpoint", "https://platform.example.test/web-api/v2/graphql")
+	err := runRootCmd("auth", "login", "--no-browser", "--endpoint", "https://platform.example.test/graphql")
 	if err == nil || !strings.Contains(err.Error(), "WORKSOME_OAUTH_TOKEN_URL") {
 		t.Errorf("error = %v, want the foreign endpoint refused with the overrides named", err)
 	}
@@ -264,7 +321,7 @@ func TestAuthLoginBrowserRefusesForeignEndpointBeforeSignIn(t *testing.T) {
 
 func TestAuthLoginBrowserRefusesPlaintextEndpoint(t *testing.T) {
 	setupTestEnv(t)
-	err := runRootCmd("auth", "login", "--no-browser", "--endpoint", "http://platform.example.test/web-api/v2/graphql")
+	err := runRootCmd("auth", "login", "--no-browser", "--endpoint", "http://platform.example.test/graphql")
 	if err == nil || !strings.Contains(err.Error(), "must use https") {
 		t.Errorf("error = %v, want the plaintext endpoint refused before sign-in", err)
 	}

@@ -21,9 +21,9 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 				Token:    "tok-prod-abc123",
 				Endpoint: "https://prod.example.com/graphql",
 			},
-			"staging": {
-				Token:    "tok-staging-xyz",
-				Endpoint: "https://staging.example.com/graphql",
+			"sandbox": {
+				Token:    "tok-sandbox-xyz",
+				Endpoint: "https://sandbox.example.com/graphql",
 			},
 		},
 	}
@@ -695,8 +695,8 @@ func TestSaveCreatesAPrivateDirectoryAndLeavesNoTempFile(t *testing.T) {
 func TestProfileStoresOAuthIssuer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := &Config{Profiles: map[string]Profile{
-		"stage": {Token: "a", RefreshToken: "r", OAuthTokenURL: "https://stage.example.test/oauth/token", OAuthClientID: "cid"},
-		"pat":   {Token: "p"},
+		"sandbox": {Token: "a", RefreshToken: "r", OAuthTokenURL: "https://sandbox.example.test/oauth/token", OAuthClientID: "cid"},
+		"pat":     {Token: "p"},
 	}}
 	if err := cfg.SaveTo(path); err != nil {
 		t.Fatal(err)
@@ -705,7 +705,7 @@ func TestProfileStoresOAuthIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.Profiles["stage"]; got.OAuthTokenURL != "https://stage.example.test/oauth/token" || got.OAuthClientID != "cid" {
+	if got := loaded.Profiles["sandbox"]; got.OAuthTokenURL != "https://sandbox.example.test/oauth/token" || got.OAuthClientID != "cid" {
 		t.Errorf("OAuth issuer not round-tripped: %+v", got)
 	}
 	data, err := os.ReadFile(path)
@@ -756,11 +756,11 @@ func TestUpdateWorksOnTheCurrentFile(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	initial := &Config{Profiles: map[string]Profile{"stage": {Token: "a", RefreshToken: "ref-0"}}}
+	initial := &Config{Profiles: map[string]Profile{"sandbox": {Token: "a", RefreshToken: "ref-0"}}}
 	if err := initial.Save(); err != nil {
 		t.Fatal(err)
 	}
-	rotated := &Config{Profiles: map[string]Profile{"stage": {Token: "b", RefreshToken: "ref-1"}}}
+	rotated := &Config{Profiles: map[string]Profile{"sandbox": {Token: "b", RefreshToken: "ref-1"}}}
 	if err := rotated.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -777,7 +777,7 @@ func TestUpdateWorksOnTheCurrentFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Profiles["stage"].RefreshToken != "ref-1" || got.Profiles["new"].Token != "n" || got.CurrentProfile != "new" {
+	if got.Profiles["sandbox"].RefreshToken != "ref-1" || got.Profiles["new"].Token != "n" || got.CurrentProfile != "new" {
 		t.Errorf("config after Update = %+v", got)
 	}
 

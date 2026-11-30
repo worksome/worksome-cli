@@ -792,7 +792,7 @@ func TestExecute_BasicAuthGatewayIsNamed(t *testing.T) {
 	}{
 		{
 			"basic auth challenge with HTML body",
-			http.StatusUnauthorized, `Basic realm="staging"`, "text/html; charset=utf-8", "<html>Unauthorized</html>",
+			http.StatusUnauthorized, `Basic realm="sandbox"`, "text/html; charset=utf-8", "<html>Unauthorized</html>",
 			"HTTP Basic authentication", "expected JSON",
 		},
 		{
@@ -841,16 +841,16 @@ func TestExecute_BasicAuthGatewayIsNamed(t *testing.T) {
 
 func TestAPIHostHint(t *testing.T) {
 	tests := []struct{ endpoint, want string }{
-		{"https://demo.sand.aws.worksome.com/graphql", "https://demo-api.sand.aws.worksome.com/graphql"},
-		{"https://demo-api.sand.aws.worksome.com/graphql", ""},
+		{"https://use.worksome.com/graphql", "https://api.worksome.com/graphql"},
+		{"https://USE.Worksome.com/graphql", "https://api.worksome.com/graphql"},
+		{"https://worksome:secure@use.worksome.com:8443/graphql?a=1#f", "https://api.worksome.com:8443/graphql"},
 		{"https://api.worksome.com/graphql", ""},
+		{"https://API.worksome.com/graphql", ""},
+		{"https://other.worksome.com/graphql", ""},
+		{"https://my-sandbox.sandboxes.example.test/graphql", ""},
+		{"https://app.example.test/graphql", ""},
 		{"http://127.0.0.1:8099/graphql", ""},
 		{"not a url", ""},
-		{"https://worksome:secure@demo.sand.hz.worksome.com/graphql?a=1#f", "https://demo-api.sand.hz.worksome.com/graphql"},
-		{"https://demo.worksome.com:8443/graphql", "https://demo-api.worksome.com:8443/graphql"},
-		{"https://API.worksome.com/graphql", ""},
-		{"https://demo-API.sand.hz.worksome.com/graphql", ""},
-		{"https://DEMO.sand.hz.worksome.COM/graphql", "https://demo-api.sand.hz.worksome.com/graphql"},
 	}
 	for _, tt := range tests {
 		if got := apiHostHint(tt.endpoint); got != tt.want {
