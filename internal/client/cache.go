@@ -1,8 +1,6 @@
 package client
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"sync"
 	"time"
@@ -29,20 +27,21 @@ func NewCache(ttl time.Duration) *Cache {
 	}
 }
 
-// key produces a deterministic hash from a query and its variables.
+// key joins the query and its variables; the map compares keys exactly, so no hash is needed.
 func (c *Cache) key(query string, vars map[string]any) string {
-	h := sha256.New()
-	h.Write([]byte(query))
-	if vars != nil {
-		b, _ := json.Marshal(vars)
-		h.Write(b)
+	if vars == nil {
+		return query
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	b, _ := json.Marshal(vars)
+	return query + "\x00" + string(b)
 }
 
 // Get returns the cached response for the given query+variables, if present and
 // not expired. The second return value indicates whether a valid entry was found.
 func (c *Cache) Get(query string, vars map[string]any) (json.RawMessage, bool) {
+	if !isQuery(query) {
+		return nil, false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := c.key(query, vars)
@@ -54,8 +53,12 @@ func (c *Cache) Get(query string, vars map[string]any) (json.RawMessage, bool) {
 	return entry.data, true
 }
 
-// Set stores a response in the cache for the given query+variables.
+// Set stores a response in the cache for the given query+variables. Mutations
+// are ignored, so their variables (passwords, tokens) never become cache keys.
 func (c *Cache) Set(query string, vars map[string]any, data json.RawMessage) {
+	if !isQuery(query) {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := c.key(query, vars)

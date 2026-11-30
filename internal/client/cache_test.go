@@ -225,3 +225,32 @@ func TestIsQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestCache_IgnoresMutations(t *testing.T) {
+	cache := NewCache(5 * time.Second)
+
+	mutation := "mutation ($input: CreatePasswordInput!) { createPassword(input: $input) { id } }"
+	vars := map[string]any{"input": map[string]any{"password": "secret"}}
+	cache.Set(mutation, vars, json.RawMessage(`{"createPassword":{"id":"1"}}`))
+
+	if _, ok := cache.Get(mutation, vars); ok {
+		t.Fatal("expected mutation to never be served from the cache")
+	}
+	if len(cache.entries) != 0 {
+		t.Errorf("expected no cache entries for a mutation, got %d", len(cache.entries))
+	}
+}
+
+func TestCache_KeyIsExactNotHashed(t *testing.T) {
+	cache := NewCache(5 * time.Second)
+
+	query := "query { user { name } }"
+	vars := map[string]any{"id": 1}
+
+	if got, want := cache.key(query, vars), query+"\x00"+`{"id":1}`; got != want {
+		t.Errorf("key = %q, want %q", got, want)
+	}
+	if got := cache.key(query, nil); got != query {
+		t.Errorf("key with nil vars = %q, want %q", got, query)
+	}
+}
