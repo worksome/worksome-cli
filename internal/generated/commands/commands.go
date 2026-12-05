@@ -9256,6 +9256,14 @@ func newHiresListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("supplier-accounts")
 				vars["supplierAccounts"] = v
 			}
+			if cmd.Flags().Changed("custom-fields") {
+				raw, _ := cmd.Flags().GetString("custom-fields")
+				v, err := jsonArg("custom-fields", "[CustomFieldTypeValueInput!]", raw)
+				if err != nil {
+					return err
+				}
+				vars["customFields"] = v
+			}
 
 			// Validate flags
 			fetchAll, _ := cmd.Flags().GetBool("all")
@@ -9360,6 +9368,7 @@ func newHiresListCmd() *cobra.Command {
 	cmd.Flags().Bool("eligible-for-payment-requests", false, "Only show hires that can be selected when creating a payment request.")
 	cmd.Flags().StringSlice("jobs", nil, "Only show hires that belong to one or more specific jobs.")
 	cmd.Flags().StringSlice("supplier-accounts", nil, "Filter hires by supplier accounts (Company or Recruiter acting as supplier).")
+	cmd.Flags().String("custom-fields", "", "Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies or their organisations can be used; any other field matches no hires. (JSON for [CustomFieldTypeValueInput!], e.g. [{\"boolean\":{...},\"date\":{...},\"fileUpload\":{...},\"freeText\":{...},\"multiSelect\":{...},\"singleSelect\":{...}}])")
 
 	return cmd
 }
@@ -19303,7 +19312,7 @@ func NewSubmitJobCandidatesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "submit-job-candidates",
 		Short:   "Submit one or more of a supplier's own candidates to a job that is actively shared with that supplier.",
-		Example: "  # Using a JSON input file:\n  worksome submit-job-candidates --input payload.json\n\n  # Using flags:\n  worksome submit-job-candidates --job \\\"value\\\" --supplier \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"candidates\": [\n      {\n        \"availableFrom\": \"2024-01-01\",\n        \"brief\": \"...\",\n        \"files\": [\n          \"<id>\"\n        ],\n        \"links\": [\n          \"...\"\n        ],\n        \"payItems\": [\n          {\n            \"payItem\": \"<id>\",\n            \"price\": 0\n          }\n        ],\n        \"rate\": 0,\n        \"rateType\": \"HOURLY\",\n        \"submissionType\": \"MANAGED\",\n        \"worker\": \"<id>\"\n      }\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"job\": \"<id>\",\n    \"message\": \"...\",\n    \"supplier\": \"<id>\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome submit-job-candidates --input payload.json\n\n  # Using flags:\n  worksome submit-job-candidates --job \\\"value\\\" --supplier \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"candidates\": [\n      {\n        \"availableFrom\": \"2024-01-01\",\n        \"brief\": \"...\",\n        \"fee\": {\n          \"basis\": \"PERCENTAGE\",\n          \"rate\": 0\n        },\n        \"files\": [\n          \"<id>\"\n        ],\n        \"links\": [\n          \"...\"\n        ],\n        \"payItems\": [\n          {\n            \"payItem\": \"<id>\",\n            \"price\": 0\n          }\n        ],\n        \"rate\": 0,\n        \"rateType\": \"HOURLY\",\n        \"submissionType\": \"MANAGED\",\n        \"worker\": \"<id>\"\n      }\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"job\": \"<id>\",\n    \"message\": \"...\",\n    \"supplier\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {

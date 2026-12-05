@@ -1685,6 +1685,8 @@ type SubmitJobCandidateInput struct {
 	Rate float64 `json:"rate"`
 	// The rate type of the rate.
 	RateType RateType `json:"rateType"`
+	// The supplier's referral fee for the candidate. It is added on top of the rate and paid to the supplier as a separate fee, for managed and referred submissions alike. The basis must be the unit of the rate type, for example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected. When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is rejected. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it.
+	Fee *FeeInput `json:"fee,omitempty"`
 	// The date from which the candidate is available.
 	AvailableFrom *string `json:"availableFrom,omitempty"`
 	// A brief that describes the candidate.
