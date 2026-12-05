@@ -2080,15 +2080,15 @@ Determination
 """
 enum ClassificationType {
   """
-  Ir35
+  IR35
   """
   IR35
   """
-  Uk sole trader classification
+  UK sole trader classification
   """
   UK_SOLE_TRADER_CLASSIFICATION
   """
-  Us worker classification
+  US worker classification
   """
   US_WORKER_CLASSIFICATION
   """
@@ -2096,7 +2096,7 @@ enum ClassificationType {
   """
   GLOBAL_WORKER_CLASSIFICATION
   """
-  Nl worker classification
+  NL worker classification
   """
   NL_WORKER_CLASSIFICATION
 }
@@ -16264,6 +16264,12 @@ type Query {
     supplierAccounts: [ID!]
 
     """
+    Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies
+    or their organisations can be used; any other field matches no hires.
+    """
+    customFields: [CustomFieldTypeValueInput!]
+
+    """
     Limits number of fetched items.
     """
     first: Int! = 10
@@ -18738,6 +18744,15 @@ input SubmitJobCandidateInput {
   The rate type of the rate.
   """
   rateType: RateType!
+  """
+  The supplier's referral fee for the candidate. It is added on top of the rate and paid to the supplier as a
+  separate fee, for managed and referred submissions alike. The basis must be the unit of the rate type, for
+  example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected.
+  
+  When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is
+  rejected. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it.
+  """
+  fee: FeeInput
   """
   The date from which the candidate is available.
   """
