@@ -1861,6 +1861,8 @@ type Hire struct {
 	ViewerCanAcceptContract bool `json:"viewerCanAcceptContract"`
 	// Whether the current viewer can create a new payment request for this hire. Uses the createBill policy (worker or recruiter with access-placements) plus hire state.
 	ViewerCanCreatePaymentRequest bool `json:"viewerCanCreatePaymentRequest"`
+	// Whether the given account may open the form to create a payment request now; unlike 'viewerCanCreatePaymentRequest', it skips compliance and team permission checks. True for the worker, or a staffing agency that manages the worker, while the hire is accepted and its conversation is open. False for an agency that only referred the worker, and for an account the viewer does not belong to. It stays true while compliance checks block submission, since the form lists what is outstanding.
+	ViewerCanOpenPaymentRequestForm bool `json:"viewerCanOpenPaymentRequestForm"`
 	// The fees associated with this hire. Empty for viewers who may not read them, such as the end client on a supplier hire.
 	Fees []*Fee `json:"fees"`
 	// The staffing agency's markup fee on this hire, when one applies. Visible only to the staffing agency; null otherwise.
@@ -2347,6 +2349,24 @@ type JobSharePaginator struct {
 	PaginatorInfo *PaginatorInfo `json:"paginatorInfo"`
 	// A list of JobShare items.
 	Data []*JobShare `json:"data"`
+}
+
+// LabsFeature — An experimental feature shown under Labs, and whether it is on for one company. Worksome releases features per client; each company of the client then switches a released feature on or off. This is only for internal use within the Worksome platform.
+type LabsFeature struct {
+	// Identifies the feature for this company, so a change updates the one feature without reloading the list.
+	Id string `json:"id"`
+	// Identifies the feature, e.g. 'ai-document-check'.
+	Key string `json:"key"`
+	// The feature's name, in the user's language.
+	Title string `json:"title"`
+	// What the feature does, in the user's language.
+	Description string `json:"description"`
+	// Where the feature lives in the product, or null when it has no page of its own.
+	Url *string `json:"url,omitempty"`
+	// Whether the company has the feature switched on.
+	Enabled bool `json:"enabled"`
+	// Whether the signed-in user may switch the feature for the company (the 'edit-account-setup' permission).
+	Editable bool `json:"editable"`
 }
 
 // Language — A language that is required for a job.
@@ -3717,7 +3737,7 @@ type Worker struct {
 	PrimaryBusinessEntity *BusinessEntity `json:"primaryBusinessEntity,omitempty"`
 	// The total amount received/paid by the given company.
 	TotalPaid float64 `json:"totalPaid"`
-	// Whether the worker is a trusted contact for the current viewer. Only companies can see this.
+	// Whether the worker is a trusted contact for the current viewer. Only the given company, or a supplier that supplied the worker to it, can see this.
 	ViewerIsClient *bool `json:"viewerIsClient,omitempty"`
 	// Whether the viewer is able to contact the trusted contact.
 	ViewerCanContact bool `json:"viewerCanContact"`

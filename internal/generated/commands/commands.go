@@ -9256,6 +9256,14 @@ func newHiresListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("supplier-accounts")
 				vars["supplierAccounts"] = v
 			}
+			if cmd.Flags().Changed("custom-fields") {
+				raw, _ := cmd.Flags().GetString("custom-fields")
+				v, err := jsonArg("custom-fields", "[CustomFieldTypeValueInput!]", raw)
+				if err != nil {
+					return err
+				}
+				vars["customFields"] = v
+			}
 
 			// Validate flags
 			fetchAll, _ := cmd.Flags().GetBool("all")
@@ -9360,6 +9368,7 @@ func newHiresListCmd() *cobra.Command {
 	cmd.Flags().Bool("eligible-for-payment-requests", false, "Only show hires that can be selected when creating a payment request.")
 	cmd.Flags().StringSlice("jobs", nil, "Only show hires that belong to one or more specific jobs.")
 	cmd.Flags().StringSlice("supplier-accounts", nil, "Filter hires by supplier accounts (Company or Recruiter acting as supplier).")
+	cmd.Flags().String("custom-fields", "", "Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies or their organisations can be used; any other field matches no hires. (JSON for [CustomFieldTypeValueInput!], e.g. [{\"boolean\":{...},\"date\":{...},\"fileUpload\":{...},\"freeText\":{...},\"multiSelect\":{...},\"singleSelect\":{...}}])")
 
 	return cmd
 }
@@ -13198,6 +13207,161 @@ func newJobsUpdateCmd() *cobra.Command {
 	cmd.RegisterFlagCompletionFunc("sourcing-deadline-choice", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"USE_DEFAULT", "NONE"}, cobra.ShellCompDirectiveNoFileComp
 	})
+	return cmd
+}
+
+var labsfeaturesColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Key", Field: "key"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Url", Field: "url"},
+	{Header: "Enabled", Field: "enabled"},
+	{Header: "Editable", Field: "editable"},
+}
+
+// NewLabsFeaturesCmd creates the labs-features resource command.
+func NewLabsFeaturesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "labs-features",
+		Short: "The Labs features released to a company the signed-in user is a member of.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newLabsFeaturesGetCmd())
+	cmd.AddCommand(newLabsFeaturesSetCmd())
+
+	return cmd
+}
+
+func newLabsFeaturesGetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "get",
+		Short:   "The Labs features released to a company the signed-in user is a member of. Empty for any other account, when none are released, or when Labs is hidden for the client. This is only for internal use within the Worksome platform.",
+		Example: "  worksome labs-features get <id>",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+			if cmd.Flags().Changed("account") {
+				v, _ := cmd.Flags().GetString("account")
+				vars["account"] = v
+			}
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "query", "LabsFeatures", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.LabsFeatures(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, labsfeaturesColumns)
+		},
+	}
+	cmd.Flags().String("account", "", "The company.")
+	_ = cmd.MarkFlagRequired("account")
+
+	return cmd
+}
+
+var labsfeaturesSetColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Key", Field: "key"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Url", Field: "url"},
+	{Header: "Enabled", Field: "enabled"},
+	{Header: "Editable", Field: "editable"},
+}
+
+func newLabsFeaturesSetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "set",
+		Short:   "Switch a released Labs feature on or off for a company. Requires the 'edit-account-setup' permission on that company. This is only for internal use within the Worksome platform.",
+		Example: "  # Using a JSON input file:\n  worksome labs-features set --input payload.json\n\n  # Using flags:\n  worksome labs-features set --account \\\"value\\\" --feature \\\"value\\\" --enabled \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"enabled\": false,\n    \"feature\": \"...\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("account") {
+				v, _ := cmd.Flags().GetString("account")
+				inputObj["account"] = v
+			}
+			if cmd.Flags().Changed("feature") {
+				v, _ := cmd.Flags().GetString("feature")
+				inputObj["feature"] = v
+			}
+			if cmd.Flags().Changed("enabled") {
+				v, _ := cmd.Flags().GetBool("enabled")
+				inputObj["enabled"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"account", "account"}, {"feature", "feature"}, {"enabled", "enabled"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "SetLabsFeature", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.SetLabsFeature(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, labsfeaturesSetColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("account", "", "The company.")
+	cmd.Flags().String("feature", "", "The feature's key, as returned by 'labsFeatures'.")
+	cmd.Flags().Bool("enabled", false, "Whether the feature should be on for the company.")
 	return cmd
 }
 
@@ -19303,7 +19467,7 @@ func NewSubmitJobCandidatesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "submit-job-candidates",
 		Short:   "Submit one or more of a supplier's own candidates to a job that is actively shared with that supplier.",
-		Example: "  # Using a JSON input file:\n  worksome submit-job-candidates --input payload.json\n\n  # Using flags:\n  worksome submit-job-candidates --job \\\"value\\\" --supplier \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"candidates\": [\n      {\n        \"availableFrom\": \"2024-01-01\",\n        \"brief\": \"...\",\n        \"files\": [\n          \"<id>\"\n        ],\n        \"links\": [\n          \"...\"\n        ],\n        \"payItems\": [\n          {\n            \"payItem\": \"<id>\",\n            \"price\": 0\n          }\n        ],\n        \"rate\": 0,\n        \"rateType\": \"HOURLY\",\n        \"submissionType\": \"MANAGED\",\n        \"worker\": \"<id>\"\n      }\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"job\": \"<id>\",\n    \"message\": \"...\",\n    \"supplier\": \"<id>\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome submit-job-candidates --input payload.json\n\n  # Using flags:\n  worksome submit-job-candidates --job \\\"value\\\" --supplier \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"candidates\": [\n      {\n        \"availableFrom\": \"2024-01-01\",\n        \"brief\": \"...\",\n        \"fee\": {\n          \"basis\": \"PERCENTAGE\",\n          \"rate\": 0\n        },\n        \"files\": [\n          \"<id>\"\n        ],\n        \"links\": [\n          \"...\"\n        ],\n        \"payItems\": [\n          {\n            \"payItem\": \"<id>\",\n            \"price\": 0\n          }\n        ],\n        \"rate\": 0,\n        \"rateType\": \"HOURLY\",\n        \"submissionType\": \"MANAGED\",\n        \"worker\": \"<id>\"\n      }\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"job\": \"<id>\",\n    \"message\": \"...\",\n    \"supplier\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
