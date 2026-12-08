@@ -527,15 +527,15 @@ func ValidClassificationStatus() []ClassificationStatus {
 type ClassificationType string
 
 const (
-	// ClassificationTypeIr35 — Ir35
+	// ClassificationTypeIr35 — IR35
 	ClassificationTypeIr35 ClassificationType = "IR35"
-	// ClassificationTypeUkSoleTraderClassification — Uk sole trader classification
+	// ClassificationTypeUkSoleTraderClassification — UK sole trader classification
 	ClassificationTypeUkSoleTraderClassification ClassificationType = "UK_SOLE_TRADER_CLASSIFICATION"
-	// ClassificationTypeUsWorkerClassification — Us worker classification
+	// ClassificationTypeUsWorkerClassification — US worker classification
 	ClassificationTypeUsWorkerClassification ClassificationType = "US_WORKER_CLASSIFICATION"
 	// ClassificationTypeGlobalWorkerClassification — Global worker classification
 	ClassificationTypeGlobalWorkerClassification ClassificationType = "GLOBAL_WORKER_CLASSIFICATION"
-	// ClassificationTypeNlWorkerClassification — Nl worker classification
+	// ClassificationTypeNlWorkerClassification — NL worker classification
 	ClassificationTypeNlWorkerClassification ClassificationType = "NL_WORKER_CLASSIFICATION"
 )
 

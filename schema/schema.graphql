@@ -2080,15 +2080,15 @@ Determination
 """
 enum ClassificationType {
   """
-  Ir35
+  IR35
   """
   IR35
   """
-  Uk sole trader classification
+  UK sole trader classification
   """
   UK_SOLE_TRADER_CLASSIFICATION
   """
-  Us worker classification
+  US worker classification
   """
   US_WORKER_CLASSIFICATION
   """
@@ -2096,7 +2096,7 @@ enum ClassificationType {
   """
   GLOBAL_WORKER_CLASSIFICATION
   """
-  Nl worker classification
+  NL worker classification
   """
   NL_WORKER_CLASSIFICATION
 }
@@ -9108,6 +9108,18 @@ type Hire implements Ownable {
   """
   viewerCanCreatePaymentRequest: Boolean!
   """
+  Whether the given account may open the form to create a payment request now; unlike `viewerCanCreatePaymentRequest`, it skips compliance and team permission checks.
+  True for the worker, or a staffing agency that manages the worker, while the hire is accepted and its conversation
+  is open. False for an agency that only referred the worker, and for an account the viewer does not belong to. It
+  stays true while compliance checks block submission, since the form lists what is outstanding.
+  """
+  viewerCanOpenPaymentRequestForm(
+    """
+    The viewer's account to answer for, such as the account the page is open as.
+    """
+    account: ID!
+  ): Boolean!
+  """
   The fees associated with this hire.
   Empty for viewers who may not read them, such as the end client on a supplier hire.
   """
@@ -11064,6 +11076,42 @@ input JobsOrderByClauseInput {
   order: SortOrder
 }
 """
+An experimental feature shown under Labs, and whether it is on for one company. Worksome releases features
+per client; each company of the client then switches a released feature on or off.
+
+This is only for internal use within the Worksome platform.
+"""
+type LabsFeature {
+  """
+  Identifies the feature for this company, so a change updates the one feature without reloading the list.
+  """
+  id: ID!
+  """
+  Identifies the feature, e.g. `ai-document-check`.
+  """
+  key: String!
+  """
+  The feature's name, in the user's language.
+  """
+  title: String!
+  """
+  What the feature does, in the user's language.
+  """
+  description: String!
+  """
+  Where the feature lives in the product, or null when it has no page of its own.
+  """
+  url: String
+  """
+  Whether the company has the feature switched on.
+  """
+  enabled: Boolean!
+  """
+  Whether the signed-in user may switch the feature for the company (the `edit-account-setup` permission).
+  """
+  editable: Boolean!
+}
+"""
 A language that is required for a job.
 """
 type Language {
@@ -12408,6 +12456,18 @@ type Mutation {
     """
     input: RemoveJobShareInput!
   ): [JobShare!]!
+  """
+  Switch a released Labs feature on or off for a company. Requires the `edit-account-setup` permission on
+  that company.
+  
+  This is only for internal use within the Worksome platform.
+  """
+  setLabsFeature(
+    """
+    What to switch.
+    """
+    input: SetLabsFeatureInput!
+  ): LabsFeature!
   """
   Create one or more milestones.
   """
@@ -14982,6 +15042,18 @@ type Query {
     id: ID!
   ): JobCandidate
   """
+  The Labs features released to a company the signed-in user is a member of. Empty for any other account,
+  when none are released, or when Labs is hidden for the client.
+  
+  This is only for internal use within the Worksome platform.
+  """
+  labsFeatures(
+    """
+    The company.
+    """
+    account: ID!
+  ): [LabsFeature!]!
+  """
   Get a single milestone.
   """
   milestone(
@@ -16262,6 +16334,12 @@ type Query {
     Filter hires by supplier accounts (Company or Recruiter acting as supplier).
     """
     supplierAccounts: [ID!]
+
+    """
+    Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies
+    or their organisations can be used; any other field matches no hires.
+    """
+    customFields: [CustomFieldTypeValueInput!]
 
     """
     Limits number of fetched items.
@@ -18375,6 +18453,23 @@ input SetInternalBudgetOnJobInput {
   amount: Float!
 }
 """
+A Labs feature, the company and whether to switch it on.
+"""
+input SetLabsFeatureInput {
+  """
+  The company.
+  """
+  account: ID!
+  """
+  The feature's key, as returned by `labsFeatures`.
+  """
+  feature: String!
+  """
+  Whether the feature should be on for the company.
+  """
+  enabled: Boolean!
+}
+"""
 The details for linking or unlinking a set of agencies against a set of clients.
 """
 input SetSupplierClientLinksInput {
@@ -18738,6 +18833,15 @@ input SubmitJobCandidateInput {
   The rate type of the rate.
   """
   rateType: RateType!
+  """
+  The supplier's referral fee for the candidate. It is added on top of the rate and paid to the supplier as a
+  separate fee, for managed and referred submissions alike. The basis must be the unit of the rate type, for
+  example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected.
+  
+  When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is
+  rejected. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it.
+  """
+  fee: FeeInput
   """
   The date from which the candidate is available.
   """
@@ -21910,7 +22014,7 @@ type Worker implements Account {
   """
   Whether the worker is a trusted contact for the current viewer.
   
-  Only companies can see this.
+  Only the given company, or a supplier that supplied the worker to it, can see this.
   """
   viewerIsClient(
     """
