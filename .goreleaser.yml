@@ -44,9 +44,12 @@ homebrew_casks:
     # Unsigned binary: strip the quarantine attribute so Gatekeeper doesn't block it.
     hooks:
       post:
-        install: |
-          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/worksome"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr",
+                args:           ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/worksome"],
+                writable_paths: ["{{ .StagedPath }}/worksome"],
+                must_succeed:   false
           end
 
 release:
