@@ -127,7 +127,8 @@ input AcceptBidInput {
   attachments: [ID!]
   """
   **Experimental.** The pay items selected on the contract, each with its price. Leave out a
-  price to take the job's price for the pay item, or else its current price.
+  price to take the job's price for the pay item, or else its current price. A pay item with
+  no price there either is refused.
   
   Only pay items the job can offer are accepted (`Job.offerablePayItems`),
   except percentage pay items, which are not accepted yet.
@@ -812,10 +813,6 @@ type AssignedPayItem {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
   How the pay item's price is worked out.
   """
   basis: PayItemBasis!
@@ -831,6 +828,11 @@ type AssignedPayItem {
   The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
   """
   currency: Currency
+  """
+  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
+  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  """
+  relativeTo: AssignedPayItem
   """
   Whether the pay item can be used or has been archived.
   """
@@ -2341,6 +2343,14 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   """
   profile: Profile
   """
+  The number of active hires that the company has.
+  """
+  activeHiresCount: Int
+  """
+  Whether the authenticated user can switch to this company, for example from an organisation's division list
+  """
+  viewerCanSwitchTo: Boolean!
+  """
   The company full invite url.
   """
   contactInviteUrl: String
@@ -2595,6 +2605,18 @@ enum CompanyOrderByColumn {
   The name of the company.
   """
   COMPANY_NAME
+  """
+  The number of active hires of the company.
+  """
+  ACTIVE_HIRES_COUNT
+  """
+  The number of trusted contacts of the company.
+  """
+  TRUSTED_CONTACTS_COUNT
+  """
+  The number of team members of the company.
+  """
+  TEAM_MEMBERS_COUNT
 }
 """
 A paginated list of Company items.
@@ -3931,7 +3953,8 @@ type Contract {
   """
   **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry,
   with the contract's price: its per-unit pay items in the unit it is logged in, hours on an
-  hourly contract and days on a daily one. Empty for a contract on another rate type.
+  hourly contract and days on a daily one, and its percentage pay items that apply to the
+  contract's rate. Empty for a contract on another rate type.
   
   With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries
   on a date under this contract stays in the list after the contract drops it, without a price.
@@ -5465,6 +5488,12 @@ input CreateCustomFieldInput {
   """
   sharedWithStaffingAgencies: Boolean
   """
+  For hire fields, the job field to copy the value from when a hire is created.
+  Only text, date and yes/no fields can auto-fill, from a job field of the same type.
+  A field the staffing agency completes can only use a job field shared with staffing agencies.
+  """
+  autofillFromCustomField: ID
+  """
   The list of options which will be available for custom field values.
   
   Only applies to some custom field types (e.g. `SINGLE_SELECT`)
@@ -5748,15 +5777,12 @@ input CreatePayItemInput {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
-  How the pay item's price is worked out. Must be `FLAT` or `PER_UNIT`.
+  How the pay item's price is worked out.
   """
   basis: PayItemBasis!
   """
-  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat ones.
+  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
+  and percentage ones.
   """
   unit: PayItemUnit
   """
@@ -5764,13 +5790,25 @@ input CreatePayItemInput {
   """
   unitLabel: String
   """
-  The currency the pay item is priced in.
+  The currency the pay item is priced in. Required for flat and per-unit pay items, and must be absent for
+  percentage ones, which have no currency.
   """
-  currency: Currency!
+  currency: Currency
   """
-  The pay item's starting price, in its currency. Leave out to price it later.
+  The pay item's starting price, in its currency and in major units (such as dollars, not cents). Leave out to
+  price it later. Must be absent for percentage pay items.
   """
   price: DecimalTwo
+  """
+  The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later.
+  Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
+  """
+  The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item
+  applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
+  """
+  relativeTo: ID
   """
   The date the starting price takes effect. Defaults to today, and cannot be in the past.
   """
@@ -5813,11 +5851,12 @@ input CreatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request.
+  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
-  The billable total for the payment request.
+  The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
+  standard amount only. Pay item charge lines are added to the total on top of it.
   """
   billableTotal: Float
   """
@@ -6453,6 +6492,16 @@ type CustomField {
     """
     account: ID!
   ): Boolean!
+  """
+  For hire fields, the job field whose value is copied onto each new hire. The copied value is the hire's own from then on.
+  Null unless the viewer can manage the custom fields of the account that owns this field.
+  """
+  autofillFromCustomField: CustomField
+  """
+  For job fields, the hire fields that copy their value from this field when a hire is created.
+  Empty unless the viewer can manage the custom fields of the account that owns this field.
+  """
+  autofilledByCustomFields: [CustomField!]!
   """
   The date and time that the field was created.
   """
@@ -8456,12 +8505,18 @@ input ForwardCandidateInput {
   """
   sourceCandidate: ID!
   """
+  **Experimental.** The source candidate's bid that the markup was set against. When given, the candidate is
+  not presented if the staffing agency has since changed its bid, so the client is never offered prices the
+  markup was not set for.
+  """
+  bid: ID
+  """
   The MSP markup fee to apply on top of the worker rate.
   """
   fee: FeeInput!
   """
   **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is
-  the bid's price plus the markup. A pay item left out takes no markup.
+  the bid's price plus the markup. A pay item left out takes no markup. Must leave out percentage pay items.
   """
   payItemMarkups: [PayItemMarkupInput!]
   """
@@ -8719,6 +8774,19 @@ type Hire implements Ownable {
   and must be cancelled and re-created to change it.
   """
   hasSignedScheduledChange: Boolean!
+  """
+  **Experimental.** If the hire is one leg of a mirror hire and its change is held until the other
+  hire's pay items allow it (see `heldChangePayItems`): a client change dropping a
+  pay item the supplier hire still has, or a signed supplier change adding one the
+  client hire does not have yet. A change scheduled for a later date is not held
+  until its date comes, and a client change awaiting the client's approval is not
+  held. While pay items are off, only a signed change already held is reported, as
+  it stays locked.
+  
+  Readable by those who can read the pay items of this hire's contracts. Anyone else
+  reads false.
+  """
+  hasHeldChange: Boolean!
   """
   Dates on which this hire's rate, rate type or currency changed or will
   change, in date order. Includes a signed scheduled change that hasn't
@@ -9134,6 +9202,16 @@ type Hire implements Ownable {
   """
   checklists: [Checklist!]!
   """
+  **Experimental.** The pay items a held change waits on (see `hasHeldChange`): on a
+  client hire, those the change drops that the supplier hire still has; on a supplier
+  hire, those the change adds that the client hire does not have yet. Each comes from
+  this hire's own contracts.
+  
+  Readable by those who can read the pay items of this hire's contracts. Anyone else, and a
+  hire with no held change, reads an empty list.
+  """
+  heldChangePayItems: [AssignedPayItem!]!
+  """
   The contracts for the hire.
   
   These are legal documents, however it can contain old contracts and drafts also.
@@ -9365,7 +9443,8 @@ input HireInput {
   hireDescription: String
   """
   **Experimental.** The pay items selected on the contract, each with its price. Leave out a
-  price to take the job's price for the pay item, or else its current price.
+  price to take the job's price for the pay item, or else its current price. A pay item with
+  no price there either is refused.
   
   Requires `job`. Only pay items the job can offer are accepted (`Job.offerablePayItems`),
   except percentage pay items, which are not accepted yet.
@@ -10936,6 +11015,31 @@ type JobPaginator {
   data: [Job!]!
 }
 """
+**Experimental.** A pay item on a job: one that exists, or a new one to add to the company's catalogue when
+the job is saved. Give exactly one of `payItem` and `newPayItem`.
+"""
+input JobPayItemInput {
+  """
+  The ID of an existing pay item.
+  """
+  payItem: ID
+  """
+  A new pay item, added to the catalogue without a default price when the job is saved. Only accepted
+  when the company whose catalogue it joins allows new pay items from the job and hire forms.
+  """
+  newPayItem: NewJobPayItemInput
+  """
+  The price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not
+  cents). Leave out to offer the pay item without a price. Must be absent for percentage pay items.
+  """
+  price: DecimalTwo
+  """
+  The percentage of a percentage pay item, above 0: 20 is 20%. Leave out to offer the pay item
+  without a percentage. Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
+}
+"""
 The contacts that the job was shared with.
 """
 type JobShare {
@@ -11102,6 +11206,14 @@ type LabsFeature {
   Where the feature lives in the product, or null when it has no page of its own.
   """
   url: String
+  """
+  The name of the WDS icon shown on the feature's card, e.g. `chart-line`.
+  """
+  icon: String!
+  """
+  Whether the feature runs on Worksome Intelligence.
+  """
+  intelligence: Boolean!
   """
   Whether the company has the feature switched on.
   """
@@ -12003,7 +12115,6 @@ type Mutation {
   """
   deleteCustomField(
     """
-    "
     The input for deleting a custom field.
     """
     input: DeleteCustomFieldInput!
@@ -12587,8 +12698,8 @@ type Mutation {
   """
   **Experimental.** Add a pay item to an account's catalogue.
   
-  The pay item starts active. Its role, basis, unit and currency cannot be changed
-  afterwards: a different one is a new pay item.
+  The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be
+  changed afterwards: a different one is a new pay item.
   """
   createPayItem(
     """
@@ -12597,7 +12708,7 @@ type Mutation {
     input: CreatePayItemInput!
   ): PayItem!
   """
-  **Experimental.** Give a pay item a new price from a date.
+  **Experimental.** Give a pay item a new price or percentage from a date.
   
   The previous price is kept, and stays in force until the new one takes effect.
   """
@@ -13138,6 +13249,29 @@ type Mutation {
   ): CreateExportResponse
 }
 """
+**Experimental.** A new pay item to add to the catalogue of the job's company. On an MSP's copy of a client
+job, it goes into the client job's company's catalogue, under that company's setting.
+"""
+input NewJobPayItemInput {
+  """
+  The name of the pay item.
+  """
+  name: String!
+  """
+  How the pay item's price is worked out. A new percentage pay item applies to the contract's rate.
+  """
+  basis: PayItemBasis!
+  """
+  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
+  and percentage ones.
+  """
+  unit: PayItemUnit
+  """
+  The name of the unit, such as 1,000 words. Required when the unit is `OTHER`, and must be absent otherwise.
+  """
+  unitLabel: String
+}
+"""
 SNA certification status for Dutch staffing agencies. Determines G-Account split percentage.
 """
 enum NlSnaStatus {
@@ -13675,10 +13809,6 @@ type PayItem {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
   How the pay item's price is worked out.
   """
   basis: PayItemBasis!
@@ -13694,6 +13824,11 @@ type PayItem {
   The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
   """
   currency: Currency
+  """
+  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
+  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  """
+  relativeTo: PayItem
   """
   Whether the pay item can be used or has been archived.
   """
@@ -13717,7 +13852,8 @@ type PayItemAssignment {
   """
   payItem: AssignedPayItem!
   """
-  The price of a flat or per-unit pay item. Absent when no price was set, and for percentage pay items.
+  The price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent when no price
+  was set, and for percentage pay items.
   """
   amount: DecimalTwo
   """
@@ -13725,7 +13861,8 @@ type PayItemAssignment {
   """
   percentage: Percentage
   """
-  The currency of the price. Absent for percentage pay items and when no price was set.
+  The currency of the job, offer or contract the pay item is on. A flat or per-unit price is in this currency.
+  Absent on a job that has no currency.
   """
   currency: Currency
   """
@@ -13747,11 +13884,17 @@ input PayItemAssignmentInput {
   """
   payItem: ID!
   """
-  The price, in the job's or contract's currency. On a job, leave out to offer the pay item
-  without a price. On a contract, leave out to take the job's price for it, or else the
-  pay item's current price.
+  The price of a flat or per-unit pay item, in the job's or contract's currency and in major units (such as
+  dollars, not cents). On a job, leave out to offer the pay item without a price. On a contract, leave out to
+  take the job's price for it, or else the pay item's current price. Must be absent for percentage pay items.
   """
   price: DecimalTwo
+  """
+  The percentage of a percentage pay item, above 0: 20 is 20%. On a job, leave out to offer the pay
+  item without a percentage. On a contract, leave out to take the job's percentage for it, or else
+  the pay item's current percentage. Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
 }
 """
 Whether a pay item is offered on a job or selected on a contract.
@@ -13779,7 +13922,7 @@ enum PayItemBasis {
   """
   PER_UNIT
   """
-  A percentage on top of the base pay.
+  A percentage of the contract rate or of another pay item, paid on top.
   """
   PERCENTAGE
 }
@@ -13805,8 +13948,8 @@ input PayItemMarkupInput {
   """
   payItem: ID!
   """
-  The markup, read by its basis: an amount in the bid's currency, or a fraction of the bid's price
-  (0.125 is 12.5%).
+  The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not
+  cents), or a fraction of the bid's price (0.125 is 12.5%).
   """
   amount: DecimalFour!
   """
@@ -13833,7 +13976,8 @@ until a later version takes effect.
 """
 type PayItemPrice {
   """
-  The price of a flat or per-unit pay item, in the pay item's currency. Absent for percentage pay items.
+  The price of a flat or per-unit pay item, in the pay item's currency and in major units (such as dollars, not
+  cents). Absent for percentage pay items.
   """
   amount: DecimalTwo
   """
@@ -13844,19 +13988,6 @@ type PayItemPrice {
   The date the price takes effect.
   """
   effectiveAt: Date!
-}
-"""
-What kind of pay a pay item is.
-"""
-enum PayItemRole {
-  """
-  Pay for the work itself.
-  """
-  BASE_PAY
-  """
-  Pay on top of the base pay, such as a shift or weekend premium.
-  """
-  PREMIUM
 }
 """
 Whether a pay item can be used or has been archived.
@@ -14022,7 +14153,9 @@ type PaymentRequest {
   """
   employmentCostAmount: Float!
   """
-  The total amount excluding fees and expenses.
+  The total amount excluding fees and expenses, in the payment request's currency and in major units (such as
+  dollars, not cents). It includes the payment request's pay item charges, so it is more than the standard
+  amount sent as `billableTotal` when the payment request charges pay items.
   """
   billedAmount: Float!
   """
@@ -14539,7 +14672,7 @@ input PitchedPayItemInput {
   """
   payItem: ID!
   """
-  The candidate's price, in the job's currency.
+  The candidate's price, in the job's currency and in major units (such as dollars, not cents).
   """
   price: DecimalTwo!
 }
@@ -14784,6 +14917,8 @@ type Query {
   ): Bid
   """
   Get a specific classification by ID.
+  
+  Only the parties that can see the classification's hire get a result.
   """
   classification(
     """
@@ -14791,6 +14926,15 @@ type Query {
     """
     id: ID!
   ): Classification
+  """
+  Get the distinct list of countries the authenticated user's companies are located in.
+  """
+  companyCountries(
+    """
+    Only include companies that are divisions of these organisations.
+    """
+    organisations: [ID!]
+  ): [String!]!
   """
   Get a specific company.
   """
@@ -15462,6 +15606,8 @@ type Query {
   ): BidPaginator!
   """
   Get all classifications for a specific hire.
+  
+  Only the parties that can see the hire get its classifications.
   """
   classifications(
     """
@@ -15502,6 +15648,11 @@ type Query {
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [CompanyOrderByClauseInput!]
+
+    """
+    Supply a list of country codes to filter companies of related countries.
+    """
+    companyCountries: [String!]
 
     """
     Limits number of fetched items.
@@ -18236,9 +18387,15 @@ input RepricePayItemInput {
   """
   payItem: ID!
   """
-  The new price, in the pay item's currency.
+  The new price of a flat or per-unit pay item, in its currency and in major units (such as dollars, not
+  cents). Required for those, and must be absent for percentage pay items.
   """
-  price: DecimalTwo!
+  price: DecimalTwo
+  """
+  The new percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be
+  absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
   """
   The date the new price takes effect. Cannot be in the past.
   """
@@ -19423,10 +19580,16 @@ type TimesheetLinePayItem {
   """
   payItem: AssignedPayItem!
   """
-  The price the contract pays per unit, in currency. Absent when the contract sets no price or no
+  The price the contract pays per unit, in currency and in major units (such as dollars, not cents): for a
+  percentage pay item, its percentage of the contract's rate. Absent when the contract sets no price or no
   longer offers the pay item.
   """
   amount: DecimalTwo
+  """
+  The percentage of a percentage pay item. Absent for flat and per-unit pay items, and when the
+  contract no longer offers the pay item.
+  """
+  percentage: Percentage
   """
   The currency of the price. Absent when there is no price.
   """
@@ -20364,6 +20527,12 @@ input UpdateCustomFieldInput {
   """
   sharedWithStaffingAgencies: Boolean
   """
+  For hire fields, the job field to copy the value from when a hire is created. Send null to turn auto-fill off;
+  leave it out to keep the current job field. Only text, date and yes/no fields can auto-fill, from a job field
+  of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.
+  """
+  autofillFromCustomField: ID
+  """
   The list of options which will be available for custom field values.
   
   Only applies to some field types (e.g. `SINGLE_SELECT`).
@@ -20496,9 +20665,10 @@ input UpdateJobInput {
   job's saved pay items. Leave out to keep them as they are.
   
   Only pay items the job can offer are accepted (`Job.offerablePayItems`),
-  except percentage pay items, which are not accepted yet.
+  except percentage pay items, which are not accepted yet. An entry can instead add a new pay item
+  to the catalogue (`newPayItem`) when the company whose catalogue the job picks from allows it.
   """
-  payItems: [PayItemAssignmentInput!]
+  payItems: [JobPayItemInput!]
   """
   The project type of the job.
   """
@@ -20729,11 +20899,12 @@ input UpdatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request.
+  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
-  The billable total for the payment request.
+  The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
+  standard amount only. Pay item charge lines are added to the total on top of it.
   """
   billableTotal: Float
   """

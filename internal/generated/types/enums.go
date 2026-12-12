@@ -685,12 +685,21 @@ type CompanyOrderByColumn string
 const (
 	// CompanyOrderByColumnCompanyName — The name of the company.
 	CompanyOrderByColumnCompanyName CompanyOrderByColumn = "COMPANY_NAME"
+	// CompanyOrderByColumnActiveHiresCount — The number of active hires of the company.
+	CompanyOrderByColumnActiveHiresCount CompanyOrderByColumn = "ACTIVE_HIRES_COUNT"
+	// CompanyOrderByColumnTrustedContactsCount — The number of trusted contacts of the company.
+	CompanyOrderByColumnTrustedContactsCount CompanyOrderByColumn = "TRUSTED_CONTACTS_COUNT"
+	// CompanyOrderByColumnTeamMembersCount — The number of team members of the company.
+	CompanyOrderByColumnTeamMembersCount CompanyOrderByColumn = "TEAM_MEMBERS_COUNT"
 )
 
 // ValidCompanyOrderByColumn returns all valid values for CompanyOrderByColumn.
 func ValidCompanyOrderByColumn() []CompanyOrderByColumn {
 	return []CompanyOrderByColumn{
 		CompanyOrderByColumnCompanyName,
+		CompanyOrderByColumnActiveHiresCount,
+		CompanyOrderByColumnTrustedContactsCount,
+		CompanyOrderByColumnTeamMembersCount,
 	}
 }
 
@@ -3689,7 +3698,7 @@ const (
 	PayItemBasisFlat PayItemBasis = "FLAT"
 	// PayItemBasisPerUnit — An amount per unit, such as per hour, per shift or per 1,000 words.
 	PayItemBasisPerUnit PayItemBasis = "PER_UNIT"
-	// PayItemBasisPercentage — A percentage on top of the base pay.
+	// PayItemBasisPercentage — A percentage of the contract rate or of another pay item, paid on top.
 	PayItemBasisPercentage PayItemBasis = "PERCENTAGE"
 )
 
@@ -3717,24 +3726,6 @@ func ValidPayItemMarkupBasis() []PayItemMarkupBasis {
 	return []PayItemMarkupBasis{
 		PayItemMarkupBasisAmount,
 		PayItemMarkupBasisPercentage,
-	}
-}
-
-// PayItemRole — What kind of pay a pay item is.
-type PayItemRole string
-
-const (
-	// PayItemRoleBasePay — Pay for the work itself.
-	PayItemRoleBasePay PayItemRole = "BASE_PAY"
-	// PayItemRolePremium — Pay on top of the base pay, such as a shift or weekend premium.
-	PayItemRolePremium PayItemRole = "PREMIUM"
-)
-
-// ValidPayItemRole returns all valid values for PayItemRole.
-func ValidPayItemRole() []PayItemRole {
-	return []PayItemRole{
-		PayItemRoleBasePay,
-		PayItemRolePremium,
 	}
 }
 

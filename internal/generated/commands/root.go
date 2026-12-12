@@ -30,6 +30,7 @@ func RegisterAll(root *cobra.Command) {
 	root.AddCommand(NewClientSuppliersCmd())
 	root.AddCommand(NewCompaniesCmd())
 	root.AddCommand(NewCompanyClientsCmd())
+	root.AddCommand(NewCompanyCountriesCmd())
 	root.AddCommand(NewCompanyRecruiterRegionsCmd())
 	root.AddCommand(NewCompanyRecruitersCmd())
 	root.AddCommand(NewCompanySupplierOwnersCmd())

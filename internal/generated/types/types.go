@@ -246,8 +246,6 @@ type AssignedPayItem struct {
 	Id string `json:"id"`
 	// The name of the pay item.
 	Name string `json:"name"`
-	// What kind of pay the pay item is.
-	Role PayItemRole `json:"role"`
 	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
 	// The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
@@ -256,6 +254,8 @@ type AssignedPayItem struct {
 	UnitLabel *string `json:"unitLabel,omitempty"`
 	// The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
 	Currency *Currency `json:"currency,omitempty"`
+	// The flat or per-unit pay item whose price on the same contract a percentage pay item applies to. Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+	RelativeTo *AssignedPayItem `json:"relativeTo,omitempty"`
 	// Whether the pay item can be used or has been archived.
 	Status PayItemStatus `json:"status"`
 }
@@ -658,6 +658,10 @@ type Company struct {
 	Avatar *string `json:"avatar,omitempty"`
 	// The profile that the company has.
 	Profile *Profile `json:"profile,omitempty"`
+	// The number of active hires that the company has.
+	ActiveHiresCount *int `json:"activeHiresCount,omitempty"`
+	// Whether the authenticated user can switch to this company, for example from an organisation's division list
+	ViewerCanSwitchTo bool `json:"viewerCanSwitchTo"`
 	// The company full invite url.
 	ContactInviteUrl *string `json:"contactInviteUrl,omitempty"`
 	// The personal invite URL for the authenticated user. This link allows auto-approval to the company's Talent Pool.
@@ -1107,7 +1111,7 @@ type Contract struct {
 	ContractDocuments []*ContractDocument `json:"contractDocuments"`
 	// **Experimental.** The pay items selected on this contract, with their prices. Readable by the company on the contract, and by anyone who can read the contract's hire. Anyone else reads an empty list.
 	PayItems []*PayItemAssignment `json:"payItems"`
-	// **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry, with the contract's price: its per-unit pay items in the unit it is logged in, hours on an hourly contract and days on a daily one. Empty for a contract on another rate type. With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries on a date under this contract stays in the list after the contract drops it, without a price. Readable by those who can read payItems. Anyone else reads an empty list.
+	// **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry, with the contract's price: its per-unit pay items in the unit it is logged in, hours on an hourly contract and days on a daily one, and its percentage pay items that apply to the contract's rate. Empty for a contract on another rate type. With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries on a date under this contract stays in the list after the contract drops it, without a price. Readable by those who can read payItems. Anyone else reads an empty list.
 	TimesheetLinePayItems []*TimesheetLinePayItem `json:"timesheetLinePayItems"`
 	// The latest milestone details at the time of creation of the contract.
 	MilestoneDetails MilestoneDetailPaginator `json:"milestoneDetails"`
@@ -1259,6 +1263,10 @@ type CustomField struct {
 	SharedWithStaffingAgencies bool `json:"sharedWithStaffingAgencies"`
 	// Whether the user querying the field can edit the field value. Not to be confused with 'viewerCanUpdate' which indicates if the user can edit the field itself, not the field value.
 	ViewerCanManageFieldValues bool `json:"viewerCanManageFieldValues"`
+	// For hire fields, the job field whose value is copied onto each new hire. The copied value is the hire's own from then on. Null unless the viewer can manage the custom fields of the account that owns this field.
+	AutofillFromCustomField *CustomField `json:"autofillFromCustomField,omitempty"`
+	// For job fields, the hire fields that copy their value from this field when a hire is created. Empty unless the viewer can manage the custom fields of the account that owns this field.
+	AutofilledByCustomFields []*CustomField `json:"autofilledByCustomFields"`
 	// The date and time that the field was created.
 	CreatedAt string `json:"createdAt"`
 	// The date and time that the field was updated.
@@ -1705,6 +1713,8 @@ type Hire struct {
 	HasScheduledChanges bool `json:"hasScheduledChanges"`
 	// If the hire has a signed, future-dated change that is parked awaiting its effective date. When true the change is locked: it can no longer be amended and must be cancelled and re-created to change it.
 	HasSignedScheduledChange bool `json:"hasSignedScheduledChange"`
+	// **Experimental.** If the hire is one leg of a mirror hire and its change is held until the other hire's pay items allow it (see 'heldChangePayItems'): a client change dropping a pay item the supplier hire still has, or a signed supplier change adding one the client hire does not have yet. A change scheduled for a later date is not held until its date comes, and a client change awaiting the client's approval is not held. While pay items are off, only a signed change already held is reported, as it stays locked. Readable by those who can read the pay items of this hire's contracts. Anyone else reads false.
+	HasHeldChange bool `json:"hasHeldChange"`
 	// Dates on which this hire's rate, rate type or currency changed or will change, in date order. Includes a signed scheduled change that hasn't taken effect yet.
 	RateChangeDates []string `json:"rateChangeDates"`
 	// The contract whose rate, rate type and currency applied on the given date, or null when no contract applied on it.
@@ -1869,6 +1879,8 @@ type Hire struct {
 	MarkupFee *Fee `json:"markupFee,omitempty"`
 	// **Experimental.** The checklists applied to this hire, in the order they were added.
 	Checklists []*Checklist `json:"checklists"`
+	// **Experimental.** The pay items a held change waits on (see 'hasHeldChange'): on a client hire, those the change drops that the supplier hire still has; on a supplier hire, those the change adds that the client hire does not have yet. Each comes from this hire's own contracts. Readable by those who can read the pay items of this hire's contracts. Anyone else, and a hire with no held change, reads an empty list.
+	HeldChangePayItems []*AssignedPayItem `json:"heldChangePayItems"`
 	// The contracts for the hire. These are legal documents, however it can contain old contracts and drafts also.
 	Contracts ContractPaginator `json:"contracts"`
 	// The payment requests created on the hire.
@@ -2363,6 +2375,10 @@ type LabsFeature struct {
 	Description string `json:"description"`
 	// Where the feature lives in the product, or null when it has no page of its own.
 	Url *string `json:"url,omitempty"`
+	// The name of the WDS icon shown on the feature's card, e.g. 'chart-line'.
+	Icon string `json:"icon"`
+	// Whether the feature runs on Worksome Intelligence.
+	Intelligence bool `json:"intelligence"`
 	// Whether the company has the feature switched on.
 	Enabled bool `json:"enabled"`
 	// Whether the signed-in user may switch the feature for the company (the 'edit-account-setup' permission).
@@ -2700,8 +2716,6 @@ type PayItem struct {
 	Account *Account `json:"account"`
 	// The name of the pay item.
 	Name string `json:"name"`
-	// What kind of pay the pay item is.
-	Role PayItemRole `json:"role"`
 	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
 	// The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
@@ -2710,6 +2724,8 @@ type PayItem struct {
 	UnitLabel *string `json:"unitLabel,omitempty"`
 	// The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
 	Currency *Currency `json:"currency,omitempty"`
+	// The flat or per-unit pay item whose price on the same contract a percentage pay item applies to. Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+	RelativeTo *PayItem `json:"relativeTo,omitempty"`
 	// Whether the pay item can be used or has been archived.
 	Status PayItemStatus `json:"status"`
 	// The price in force today. Absent when no price has taken effect yet.
@@ -2722,11 +2738,11 @@ type PayItemAssignment struct {
 	Id string `json:"id"`
 	// The pay item from the catalogue, without its catalogue price or owning account: the assignment carries its own price.
 	PayItem *AssignedPayItem `json:"payItem"`
-	// The price of a flat or per-unit pay item. Absent when no price was set, and for percentage pay items.
+	// The price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent when no price was set, and for percentage pay items.
 	Amount *float64 `json:"amount,omitempty"`
 	// The price of a percentage pay item. Absent when no price was set, and for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
-	// The currency of the price. Absent for percentage pay items and when no price was set.
+	// The currency of the job, offer or contract the pay item is on. A flat or per-unit price is in this currency. Absent on a job that has no currency.
 	Currency *Currency `json:"currency,omitempty"`
 	// Whether the pay item is offered on a job or selected on a contract.
 	Status PayItemAssignmentStatus `json:"status"`
@@ -2744,7 +2760,7 @@ type PayItemPaginator struct {
 
 // PayItemPrice — **Experimental.** One version of a pay item's price, in force from its effective date until a later version takes effect.
 type PayItemPrice struct {
-	// The price of a flat or per-unit pay item, in the pay item's currency. Absent for percentage pay items.
+	// The price of a flat or per-unit pay item, in the pay item's currency and in major units (such as dollars, not cents). Absent for percentage pay items.
 	Amount *float64 `json:"amount,omitempty"`
 	// The price of a percentage pay item. Absent for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
@@ -2796,7 +2812,7 @@ type PaymentRequest struct {
 	RecruiterFeeAmount float64 `json:"recruiterFeeAmount"`
 	// The employment cost. The fee for payrolling a Worker. Only the Company can see this.
 	EmploymentCostAmount float64 `json:"employmentCostAmount"`
-	// The total amount excluding fees and expenses.
+	// The total amount excluding fees and expenses, in the payment request's currency and in major units (such as dollars, not cents). It includes the payment request's pay item charges, so it is more than the standard amount sent as 'billableTotal' when the payment request charges pay items.
 	BilledAmount float64 `json:"billedAmount"`
 	// The total amount including fees and expenses.
 	BilledAmountWithExpenses float64 `json:"billedAmountWithExpenses"`
@@ -3311,8 +3327,10 @@ type TimesheetImportTemplate struct {
 type TimesheetLinePayItem struct {
 	// The pay item.
 	PayItem *AssignedPayItem `json:"payItem"`
-	// The price the contract pays per unit, in currency. Absent when the contract sets no price or no longer offers the pay item.
+	// The price the contract pays per unit, in currency and in major units (such as dollars, not cents): for a percentage pay item, its percentage of the contract's rate. Absent when the contract sets no price or no longer offers the pay item.
 	Amount *float64 `json:"amount,omitempty"`
+	// The percentage of a percentage pay item. Absent for flat and per-unit pay items, and when the contract no longer offers the pay item.
+	Percentage *float64 `json:"percentage,omitempty"`
 	// The currency of the price. Absent when there is no price.
 	Currency *Currency `json:"currency,omitempty"`
 	// The unit a line with this pay item is logged in.

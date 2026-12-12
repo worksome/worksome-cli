@@ -198,7 +198,7 @@ func NewAcceptBidCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "accept-bid",
 		Short:   "Hire a worker for a job by accepting their bid.",
-		Example: "  # Using a JSON input file:\n  worksome accept-bid --input payload.json\n\n  # Using flags:\n  worksome accept-bid --bid \\\"value\\\" --contact-person \\\"value\\\" --billing-contact-person \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"additionalTerms\": \"...\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"bid\": \"<id>\",\n    \"billingContactPerson\": \"<id>\",\n    \"closeOtherConversations\": false,\n    \"closingMessage\": \"...\",\n    \"companyAddress\": \"...\",\n    \"companyCity\": \"...\",\n    \"companyCountry\": \"...\",\n    \"companyName\": \"...\",\n    \"companyZipCode\": \"...\",\n    \"contactPerson\": \"<id>\",\n    \"customInvoiceText\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"jobDescription\": \"...\",\n    \"jobTitle\": \"...\",\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"price\": 0\n      }\n    ],\n    \"paymentTermDays\": \"EIGHT\",\n    \"paymentTermMethod\": \"END_OF_MONTH\",\n    \"purchaseOrderNumber\": \"...\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"workplaceAddress\": \"...\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome accept-bid --input payload.json\n\n  # Using flags:\n  worksome accept-bid --bid \\\"value\\\" --contact-person \\\"value\\\" --billing-contact-person \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"additionalTerms\": \"...\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"bid\": \"<id>\",\n    \"billingContactPerson\": \"<id>\",\n    \"closeOtherConversations\": false,\n    \"closingMessage\": \"...\",\n    \"companyAddress\": \"...\",\n    \"companyCity\": \"...\",\n    \"companyCountry\": \"...\",\n    \"companyName\": \"...\",\n    \"companyZipCode\": \"...\",\n    \"contactPerson\": \"<id>\",\n    \"customInvoiceText\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"jobDescription\": \"...\",\n    \"jobTitle\": \"...\",\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"paymentTermDays\": \"EIGHT\",\n    \"paymentTermMethod\": \"END_OF_MONTH\",\n    \"purchaseOrderNumber\": \"...\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"workplaceAddress\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -2057,10 +2057,10 @@ var archivepayitemHoistedColumns = []output.Column{
 	{Header: "Account ID", Field: "account.id"},
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
-	{Header: "Role", Field: "role"},
 	{Header: "Basis", Field: "basis"},
 	{Header: "Unit", Field: "unit"},
 	{Header: "Unit Label", Field: "unitLabel"},
+	{Header: "Currency", Field: "currency"},
 }
 
 // NewArchivePayItemCmd creates the archive-pay-item resource command.
@@ -3302,7 +3302,7 @@ func NewClassificationsCmd() *cobra.Command {
 func newClassificationsGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific classification by ID.",
+		Short:   "Get a specific classification by ID. Only the parties that can see the classification's hire get a result.",
 		Example: "  worksome classifications get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -3340,7 +3340,7 @@ func newClassificationsGetCmd() *cobra.Command {
 func newClassificationsListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
-		Short:   "Get all classifications for a specific hire.",
+		Short:   "Get all classifications for a specific hire. Only the parties that can see the hire get its classifications.",
 		Example: "  worksome classifications list -n 20\n  worksome classifications list --all\n  worksome classifications list --watch\n  worksome classifications list --watch --watch-interval 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Apply --filter shorthand before reading individual flags
@@ -4539,6 +4539,10 @@ func newCompaniesListCmd() *cobra.Command {
 				}
 				vars["orderBy"] = v
 			}
+			if cmd.Flags().Changed("company-countries") {
+				v, _ := cmd.Flags().GetStringSlice("company-countries")
+				vars["companyCountries"] = v
+			}
 
 			// Validate flags
 			fetchAll, _ := cmd.Flags().GetBool("all")
@@ -4614,7 +4618,8 @@ func newCompaniesListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("external-identifiers", nil, "Only show companies with the specified external identifier.")
 	cmd.Flags().StringSlice("organisations", nil, "Only show companies that are divisions of these organisations.")
 	cmd.Flags().String("search", "", "Search companies by name.")
-	cmd.Flags().String("order-by", "", "Supply a list of column/order pairs for sorting, applied in the provided order. (JSON for [CompanyOrderByClauseInput!], e.g. [{\"field\":\"COMPANY_NAME\",\"order\":\"ASC\"}]; field: COMPANY_NAME; order: ASC | DESC)")
+	cmd.Flags().String("order-by", "", "Supply a list of column/order pairs for sorting, applied in the provided order. (JSON for [CompanyOrderByClauseInput!], e.g. [{\"field\":\"COMPANY_NAME\",\"order\":\"ASC\"}]; field: COMPANY_NAME | ACTIVE_HIRES_COUNT | TRUSTED_CONTACTS_COUNT | TEAM_MEMBERS_COUNT; order: ASC | DESC)")
+	cmd.Flags().StringSlice("company-countries", nil, "Supply a list of country codes to filter companies of related countries.")
 
 	return cmd
 }
@@ -4879,6 +4884,63 @@ func companyclientsFetchAll(cmd *cobra.Command, q *queries.Querier, vars map[str
 	}
 	fmt.Fprintf(os.Stderr, "\r%-60s\n", fmt.Sprintf("Fetched %d items across %d pages.", len(allData), page))
 	return printResult(cmd, allData, companyclientsColumns)
+}
+
+// NewCompanyCountriesCmd creates the company-countries resource command.
+func NewCompanyCountriesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "company-countries",
+		Short: "Get the distinct list of countries the authenticated user's companies are located in.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newCompanyCountriesGetCmd())
+
+	return cmd
+}
+
+func newCompanyCountriesGetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "get",
+		Short:   "Get the distinct list of countries the authenticated user's companies are located in.",
+		Example: "  worksome company-countries get <id>",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+			if cmd.Flags().Changed("organisations") {
+				v, _ := cmd.Flags().GetStringSlice("organisations")
+				vars["organisations"] = v
+			}
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "query", "CompanyCountries", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.CompanyCountries(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, nil)
+		},
+	}
+	cmd.Flags().StringSlice("organisations", nil, "Only include companies that are divisions of these organisations.")
+
+	return cmd
 }
 
 var companyrecruiterregionsColumns = []output.Column{
@@ -6899,7 +6961,7 @@ func newCustomFieldsCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create",
 		Short:   "Create a custom field.",
-		Example: "  # Using a JSON input file:\n  worksome custom-fields create --input payload.json\n\n  # Using flags:\n  worksome custom-fields create --account \\\"value\\\" --field-type \\\"value\\\" --applies-to \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"apiOnly\": false,\n    \"appliesTo\": \"JOB\",\n    \"approval\": false,\n    \"description\": \"...\",\n    \"fieldType\": \"SINGLE_SELECT\",\n    \"options\": [\n      {\n        \"displayOrder\": 0,\n        \"option\": \"<id>\",\n        \"value\": \"...\"\n      }\n    ],\n    \"recruiterInputAllowed\": false,\n    \"recruiterInputStage\": \"BEFORE_OFFER\",\n    \"settings\": {\n      \"documentCheck\": {\n        \"instructions\": \"...\",\n        \"referenceFile\": \"<id>\",\n        \"rules\": [\n          {}\n        ],\n        \"values\": [\n          {}\n        ]\n      },\n      \"validation\": [\n        \"REQUIRED\"\n      ]\n    },\n    \"sharedWithClients\": false,\n    \"sharedWithStaffingAgencies\": false,\n    \"showOnInvoice\": false,\n    \"slug\": \"...\",\n    \"title\": \"...\",\n    \"visibility\": \"INTERNAL\",\n    \"workerInputAllowed\": false,\n    \"workerInputStage\": \"BEFORE_OFFER\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome custom-fields create --input payload.json\n\n  # Using flags:\n  worksome custom-fields create --account \\\"value\\\" --field-type \\\"value\\\" --applies-to \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"apiOnly\": false,\n    \"appliesTo\": \"JOB\",\n    \"approval\": false,\n    \"autofillFromCustomField\": \"<id>\",\n    \"description\": \"...\",\n    \"fieldType\": \"SINGLE_SELECT\",\n    \"options\": [\n      {\n        \"displayOrder\": 0,\n        \"option\": \"<id>\",\n        \"value\": \"...\"\n      }\n    ],\n    \"recruiterInputAllowed\": false,\n    \"recruiterInputStage\": \"BEFORE_OFFER\",\n    \"settings\": {\n      \"documentCheck\": {\n        \"instructions\": \"...\",\n        \"referenceFile\": \"<id>\",\n        \"rules\": [\n          {}\n        ],\n        \"values\": [\n          {}\n        ]\n      },\n      \"validation\": [\n        \"REQUIRED\"\n      ]\n    },\n    \"sharedWithClients\": false,\n    \"sharedWithStaffingAgencies\": false,\n    \"showOnInvoice\": false,\n    \"slug\": \"...\",\n    \"title\": \"...\",\n    \"visibility\": \"INTERNAL\",\n    \"workerInputAllowed\": false,\n    \"workerInputStage\": \"BEFORE_OFFER\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -6989,6 +7051,10 @@ func newCustomFieldsCreateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetBool("shared-with-staffing-agencies")
 				inputObj["sharedWithStaffingAgencies"] = v
 			}
+			if cmd.Flags().Changed("autofill-from-custom-field") {
+				v, _ := cmd.Flags().GetString("autofill-from-custom-field")
+				inputObj["autofillFromCustomField"] = v
+			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
 			if err := requireInput(vars); err != nil {
@@ -7033,6 +7099,7 @@ func newCustomFieldsCreateCmd() *cobra.Command {
 	cmd.Flags().Bool("show-on-invoice", false, "Configures the field to surface its values on client invoices.")
 	cmd.Flags().Bool("shared-with-clients", false, "Configures the field to be shared with client companies. When enabled, clients of the supplier that owns this field will see it during job sharing.")
 	cmd.Flags().Bool("shared-with-staffing-agencies", false, "Configures the field's values to be visible to staffing agencies the company shares the job with.")
+	cmd.Flags().String("autofill-from-custom-field", "", "For hire fields, the job field to copy the value from when a hire is created. Only text, date and yes/no fields can auto-fill, from a job field of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.")
 	cmd.RegisterFlagCompletionFunc("field-type", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"SINGLE_SELECT", "FREE_TEXT", "MULTI_SELECT", "FILE_UPLOAD", "DATE", "BOOLEAN"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -7143,7 +7210,7 @@ func newCustomFieldsUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
 		Short:   "Update a custom field. All fields must be provided.",
-		Example: "  # Using a JSON input file:\n  worksome custom-fields update --input payload.json\n\n  # Using flags:\n  worksome custom-fields update --custom-field \\\"value\\\" --field-type \\\"value\\\" --title \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"apiOnly\": false,\n    \"approval\": false,\n    \"customField\": \"<id>\",\n    \"description\": \"...\",\n    \"fieldType\": \"SINGLE_SELECT\",\n    \"options\": [\n      {\n        \"displayOrder\": 0,\n        \"option\": \"<id>\",\n        \"value\": \"...\"\n      }\n    ],\n    \"recruiterInputAllowed\": false,\n    \"recruiterInputStage\": \"BEFORE_OFFER\",\n    \"settings\": {\n      \"documentCheck\": {\n        \"instructions\": \"...\",\n        \"referenceFile\": \"<id>\",\n        \"rules\": [\n          {}\n        ],\n        \"values\": [\n          {}\n        ]\n      },\n      \"validation\": [\n        \"REQUIRED\"\n      ]\n    },\n    \"sharedWithClients\": false,\n    \"sharedWithStaffingAgencies\": false,\n    \"showOnInvoice\": false,\n    \"slug\": \"...\",\n    \"title\": \"...\",\n    \"visibility\": \"INTERNAL\",\n    \"workerInputAllowed\": false,\n    \"workerInputStage\": \"BEFORE_OFFER\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome custom-fields update --input payload.json\n\n  # Using flags:\n  worksome custom-fields update --custom-field \\\"value\\\" --field-type \\\"value\\\" --title \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"apiOnly\": false,\n    \"approval\": false,\n    \"autofillFromCustomField\": \"<id>\",\n    \"customField\": \"<id>\",\n    \"description\": \"...\",\n    \"fieldType\": \"SINGLE_SELECT\",\n    \"options\": [\n      {\n        \"displayOrder\": 0,\n        \"option\": \"<id>\",\n        \"value\": \"...\"\n      }\n    ],\n    \"recruiterInputAllowed\": false,\n    \"recruiterInputStage\": \"BEFORE_OFFER\",\n    \"settings\": {\n      \"documentCheck\": {\n        \"instructions\": \"...\",\n        \"referenceFile\": \"<id>\",\n        \"rules\": [\n          {}\n        ],\n        \"values\": [\n          {}\n        ]\n      },\n      \"validation\": [\n        \"REQUIRED\"\n      ]\n    },\n    \"sharedWithClients\": false,\n    \"sharedWithStaffingAgencies\": false,\n    \"showOnInvoice\": false,\n    \"slug\": \"...\",\n    \"title\": \"...\",\n    \"visibility\": \"INTERNAL\",\n    \"workerInputAllowed\": false,\n    \"workerInputStage\": \"BEFORE_OFFER\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -7229,6 +7296,10 @@ func newCustomFieldsUpdateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetBool("shared-with-staffing-agencies")
 				inputObj["sharedWithStaffingAgencies"] = v
 			}
+			if cmd.Flags().Changed("autofill-from-custom-field") {
+				v, _ := cmd.Flags().GetString("autofill-from-custom-field")
+				inputObj["autofillFromCustomField"] = v
+			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
 			if err := requireInput(vars); err != nil {
@@ -7272,6 +7343,7 @@ func newCustomFieldsUpdateCmd() *cobra.Command {
 	cmd.Flags().Bool("show-on-invoice", false, "Configures the field to surface its values on client invoices.")
 	cmd.Flags().Bool("shared-with-clients", false, "Configures the field to be shared with client companies. When enabled, clients of the supplier that owns this field will see it during job sharing.")
 	cmd.Flags().Bool("shared-with-staffing-agencies", false, "Configures the field's values to be visible to staffing agencies the company shares the job with.")
+	cmd.Flags().String("autofill-from-custom-field", "", "For hire fields, the job field to copy the value from when a hire is created. Send null to turn auto-fill off; leave it out to keep the current job field. Only text, date and yes/no fields can auto-fill, from a job field of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.")
 	cmd.RegisterFlagCompletionFunc("field-type", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"SINGLE_SELECT", "FREE_TEXT", "MULTI_SELECT", "FILE_UPLOAD", "DATE", "BOOLEAN"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -8727,7 +8799,7 @@ func NewForwardCandidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "forward-candidate",
 		Short:   "Present a candidate to a linked job with a specified rate.",
-		Example: "  # Using a JSON input file:\n  worksome forward-candidate --input payload.json\n\n  # Using flags:\n  worksome forward-candidate --source-candidate \\\"value\\\" --brief \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"brief\": \"...\",\n    \"fee\": {\n      \"basis\": \"PERCENTAGE\",\n      \"rate\": 0\n    },\n    \"files\": [\n      \"<id>\"\n    ],\n    \"links\": [\n      \"...\"\n    ],\n    \"payItemMarkups\": [\n      {\n        \"amount\": 0,\n        \"basis\": \"AMOUNT\",\n        \"payItem\": \"<id>\"\n      }\n    ],\n    \"sourceCandidate\": \"<id>\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome forward-candidate --input payload.json\n\n  # Using flags:\n  worksome forward-candidate --source-candidate \\\"value\\\" --bid \\\"value\\\" --brief \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"bid\": \"<id>\",\n    \"brief\": \"...\",\n    \"fee\": {\n      \"basis\": \"PERCENTAGE\",\n      \"rate\": 0\n    },\n    \"files\": [\n      \"<id>\"\n    ],\n    \"links\": [\n      \"...\"\n    ],\n    \"payItemMarkups\": [\n      {\n        \"amount\": 0,\n        \"basis\": \"AMOUNT\",\n        \"payItem\": \"<id>\"\n      }\n    ],\n    \"sourceCandidate\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -8756,6 +8828,10 @@ func NewForwardCandidateCmd() *cobra.Command {
 			if cmd.Flags().Changed("source-candidate") {
 				v, _ := cmd.Flags().GetString("source-candidate")
 				inputObj["sourceCandidate"] = v
+			}
+			if cmd.Flags().Changed("bid") {
+				v, _ := cmd.Flags().GetString("bid")
+				inputObj["bid"] = v
 			}
 			if cmd.Flags().Changed("brief") {
 				v, _ := cmd.Flags().GetString("brief")
@@ -8790,6 +8866,7 @@ func NewForwardCandidateCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("source-candidate", "", "The source candidate to present.")
+	cmd.Flags().String("bid", "", "**Experimental.** The source candidate's bid that the markup was set against. When given, the candidate is not presented if the staffing agency has since changed its bid, so the client is never offered prices the markup was not set for.")
 	cmd.Flags().String("brief", "", "An optional brief describing the candidate.")
 	return cmd
 }
@@ -9691,7 +9768,7 @@ func newHiresCreateDraftCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create-draft",
 		Short:   "Create a draft hire for a trusted contact. Only companies can make hires. The worker must already be a trusted contact of the hiring company. A job is optional — if omitted, one will be created automatically from the provided details. Draft hires must be completed in the Worksome UI before they become active, such as applicable compliance checks. The hire will start in 'DRAFT' status and progress through the lifecycle once all required steps are finished.",
-		Example: "  # Using a JSON input file:\n  worksome hires create-draft --input payload.json\n\n  # Using flags:\n  worksome hires create-draft --trusted-contact \\\"value\\\" --job \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"company\": \"<id>\",\n    \"conversation\": \"<id>\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"hireDescription\": \"...\",\n    \"includeStandardContract\": false,\n    \"job\": \"<id>\",\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"message\": \"...\",\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"price\": 0\n      }\n    ],\n    \"purchaseOrderNumber\": \"...\",\n    \"rate\": 0,\n    \"rateType\": \"HOURLY\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"trustedContact\": \"<id>\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome hires create-draft --input payload.json\n\n  # Using flags:\n  worksome hires create-draft --trusted-contact \\\"value\\\" --job \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"company\": \"<id>\",\n    \"conversation\": \"<id>\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"hireDescription\": \"...\",\n    \"includeStandardContract\": false,\n    \"job\": \"<id>\",\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"message\": \"...\",\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"purchaseOrderNumber\": \"...\",\n    \"rate\": 0,\n    \"rateType\": \"HOURLY\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"trustedContact\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -13025,7 +13102,7 @@ func newJobsUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
 		Short:   "Update a job's details. Only companies can update jobs. This is the follow-up to 'createJob' — use it to set the full role details (description, rates, dates, location, visibility) and to publish the job when ready. All fields are optional; only the fields you provide will be updated.",
-		Example: "  # Using a JSON input file:\n  worksome jobs update --input payload.json\n\n  # Using flags:\n  worksome jobs update --id \\\"value\\\" --locale \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"association\": \"SMALL_TASK\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"endDateTimeframe\": \"ONE_MONTH\",\n    \"evaluationPeriod\": \"MONTH\",\n    \"expectedExperienceLevel\": [\n      \"STUDENT\"\n    ],\n    \"externalIdentifier\": \"...\",\n    \"id\": \"<id>\",\n    \"industries\": [\n      \"<id>\"\n    ],\n    \"isExtensionAvailable\": false,\n    \"languages\": [\n      {\n        \"experience\": \"GOOD\",\n        \"name\": \"ARABIC\"\n      }\n    ],\n    \"locale\": \"ENGLISH\",\n    \"location\": {\n      \"address\": \"...\",\n      \"city\": \"...\",\n      \"country\": \"...\",\n      \"postCode\": \"...\",\n      \"state\": \"...\"\n    },\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"price\": 0\n      }\n    ],\n    \"published\": false,\n    \"rateType\": {\n      \"range\": {\n        \"maximum\": 0,\n        \"minimum\": 0\n      },\n      \"rate\": 0,\n      \"type\": \"HOURLY\"\n    },\n    \"removed\": false,\n    \"removedCause\": \"...\",\n    \"requiredWorkers\": 0,\n    \"skills\": [\n      \"...\"\n    ],\n    \"sourcingDeadlineChoice\": \"USE_DEFAULT\",\n    \"sourcingEndDate\": \"2024-01-01T00:00:00Z\",\n    \"sourcingEndDateLocal\": \"...\",\n    \"startDate\": \"2024-01-01\",\n    \"startDateTimeframe\": \"ASAP\",\n    \"visibility\": [\n      \"VISIBLE_FOR_TRUSTED_CONTACTS\"\n    ]\n  }",
+		Example: "  # Using a JSON input file:\n  worksome jobs update --input payload.json\n\n  # Using flags:\n  worksome jobs update --id \\\"value\\\" --locale \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"association\": \"SMALL_TASK\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"endDateTimeframe\": \"ONE_MONTH\",\n    \"evaluationPeriod\": \"MONTH\",\n    \"expectedExperienceLevel\": [\n      \"STUDENT\"\n    ],\n    \"externalIdentifier\": \"...\",\n    \"id\": \"<id>\",\n    \"industries\": [\n      \"<id>\"\n    ],\n    \"isExtensionAvailable\": false,\n    \"languages\": [\n      {\n        \"experience\": \"GOOD\",\n        \"name\": \"ARABIC\"\n      }\n    ],\n    \"locale\": \"ENGLISH\",\n    \"location\": {\n      \"address\": \"...\",\n      \"city\": \"...\",\n      \"country\": \"...\",\n      \"postCode\": \"...\",\n      \"state\": \"...\"\n    },\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"newPayItem\": {\n          \"basis\": \"FLAT\",\n          \"name\": \"...\",\n          \"unit\": \"HOUR\",\n          \"unitLabel\": \"...\"\n        },\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"published\": false,\n    \"rateType\": {\n      \"range\": {\n        \"maximum\": 0,\n        \"minimum\": 0\n      },\n      \"rate\": 0,\n      \"type\": \"HOURLY\"\n    },\n    \"removed\": false,\n    \"removedCause\": \"...\",\n    \"requiredWorkers\": 0,\n    \"skills\": [\n      \"...\"\n    ],\n    \"sourcingDeadlineChoice\": \"USE_DEFAULT\",\n    \"sourcingEndDate\": \"2024-01-01T00:00:00Z\",\n    \"sourcingEndDateLocal\": \"...\",\n    \"startDate\": \"2024-01-01\",\n    \"startDateTimeframe\": \"ASAP\",\n    \"visibility\": [\n      \"VISIBLE_FOR_TRUSTED_CONTACTS\"\n    ]\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -13216,8 +13293,9 @@ var labsfeaturesColumns = []output.Column{
 	{Header: "Title", Field: "title"},
 	{Header: "Description", Field: "description"},
 	{Header: "Url", Field: "url"},
+	{Header: "Icon", Field: "icon"},
+	{Header: "Intelligence", Field: "intelligence"},
 	{Header: "Enabled", Field: "enabled"},
-	{Header: "Editable", Field: "editable"},
 }
 
 // NewLabsFeaturesCmd creates the labs-features resource command.
@@ -13285,8 +13363,9 @@ var labsfeaturesSetColumns = []output.Column{
 	{Header: "Title", Field: "title"},
 	{Header: "Description", Field: "description"},
 	{Header: "Url", Field: "url"},
+	{Header: "Icon", Field: "icon"},
+	{Header: "Intelligence", Field: "intelligence"},
 	{Header: "Enabled", Field: "enabled"},
-	{Header: "Editable", Field: "editable"},
 }
 
 func newLabsFeaturesSetCmd() *cobra.Command {
@@ -15760,10 +15839,10 @@ var payitemsColumns = []output.Column{
 	{Header: "Account ID", Field: "account.id"},
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
-	{Header: "Role", Field: "role"},
 	{Header: "Basis", Field: "basis"},
 	{Header: "Unit", Field: "unit"},
 	{Header: "Unit Label", Field: "unitLabel"},
+	{Header: "Currency", Field: "currency"},
 }
 
 // NewPayItemsCmd creates the pay-items resource command.
@@ -15939,17 +16018,17 @@ var payitemsCreateColumns = []output.Column{
 	{Header: "Account ID", Field: "account.id"},
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
-	{Header: "Role", Field: "role"},
 	{Header: "Basis", Field: "basis"},
 	{Header: "Unit", Field: "unit"},
 	{Header: "Unit Label", Field: "unitLabel"},
+	{Header: "Currency", Field: "currency"},
 }
 
 func newPayItemsCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create",
-		Short:   "**Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its role, basis, unit and currency cannot be changed afterwards: a different one is a new pay item.",
-		Example: "  # Using a JSON input file:\n  worksome pay-items create --input payload.json\n\n  # Using flags:\n  worksome pay-items create --account \\\"value\\\" --name \\\"value\\\" --role \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"basis\": \"FLAT\",\n    \"currency\": \"AED\",\n    \"effectiveAt\": \"2024-01-01\",\n    \"name\": \"...\",\n    \"price\": 0,\n    \"role\": \"BASE_PAY\",\n    \"unit\": \"HOUR\",\n    \"unitLabel\": \"...\"\n  }",
+		Short:   "**Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be changed afterwards: a different one is a new pay item.",
+		Example: "  # Using a JSON input file:\n  worksome pay-items create --input payload.json\n\n  # Using flags:\n  worksome pay-items create --account \\\"value\\\" --name \\\"value\\\" --basis \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"basis\": \"FLAT\",\n    \"currency\": \"AED\",\n    \"effectiveAt\": \"2024-01-01\",\n    \"name\": \"...\",\n    \"percentage\": 0,\n    \"price\": 0,\n    \"relativeTo\": \"<id>\",\n    \"unit\": \"HOUR\",\n    \"unitLabel\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -15983,10 +16062,6 @@ func newPayItemsCreateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetString("name")
 				inputObj["name"] = v
 			}
-			if cmd.Flags().Changed("role") {
-				v, _ := cmd.Flags().GetString("role")
-				inputObj["role"] = v
-			}
 			if cmd.Flags().Changed("basis") {
 				v, _ := cmd.Flags().GetString("basis")
 				inputObj["basis"] = v
@@ -16007,6 +16082,14 @@ func newPayItemsCreateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetFloat64("price")
 				inputObj["price"] = v
 			}
+			if cmd.Flags().Changed("percentage") {
+				v, _ := cmd.Flags().GetFloat64("percentage")
+				inputObj["percentage"] = v
+			}
+			if cmd.Flags().Changed("relative-to") {
+				v, _ := cmd.Flags().GetString("relative-to")
+				inputObj["relativeTo"] = v
+			}
 			if cmd.Flags().Changed("effective-at") {
 				v, _ := cmd.Flags().GetString("effective-at")
 				inputObj["effectiveAt"] = v
@@ -16018,7 +16101,7 @@ func newPayItemsCreateCmd() *cobra.Command {
 			}
 			// Name every missing required field here, rather than letting the
 			// server reject the request one field at a time.
-			if err := requireFields(inputObj, []requiredField{{"account", "account"}, {"name", "name"}, {"role", "role"}, {"basis", "basis"}, {"currency", "currency"}}); err != nil {
+			if err := requireFields(inputObj, []requiredField{{"account", "account"}, {"name", "name"}, {"basis", "basis"}}); err != nil {
 				return err
 			}
 			dryRun, _ := cmd.Flags().GetBool("dry-run")
@@ -16041,16 +16124,14 @@ func newPayItemsCreateCmd() *cobra.Command {
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("account", "", "The company or organisation whose catalogue the pay item is added to.")
 	cmd.Flags().String("name", "", "The name of the pay item.")
-	cmd.Flags().String("role", "", "What kind of pay the pay item is. [BASE_PAY, PREMIUM]")
-	cmd.Flags().String("basis", "", "How the pay item's price is worked out. Must be 'FLAT' or 'PER_UNIT'. [FLAT, PER_UNIT, PERCENTAGE]")
-	cmd.Flags().String("unit", "", "The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat ones. [HOUR, DAY, SHIFT, WEEK, MONTH, OTHER]")
+	cmd.Flags().String("basis", "", "How the pay item's price is worked out. [FLAT, PER_UNIT, PERCENTAGE]")
+	cmd.Flags().String("unit", "", "The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones. [HOUR, DAY, SHIFT, WEEK, MONTH, OTHER]")
 	cmd.Flags().String("unit-label", "", "The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.")
-	cmd.Flags().String("currency", "", "The currency the pay item is priced in. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
-	cmd.Flags().Float64("price", 0, "The pay item's starting price, in its currency. Leave out to price it later.")
+	cmd.Flags().String("currency", "", "The currency the pay item is priced in. Required for flat and per-unit pay items, and must be absent for percentage ones, which have no currency. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
+	cmd.Flags().Float64("price", 0, "The pay item's starting price, in its currency and in major units (such as dollars, not cents). Leave out to price it later. Must be absent for percentage pay items.")
+	cmd.Flags().Float64("percentage", 0, "The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later. Must be absent for flat and per-unit pay items.")
+	cmd.Flags().String("relative-to", "", "The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.")
 	cmd.Flags().String("effective-at", "", "The date the starting price takes effect. Defaults to today, and cannot be in the past.")
-	cmd.RegisterFlagCompletionFunc("role", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return []string{"BASE_PAY", "PREMIUM"}, cobra.ShellCompDirectiveNoFileComp
-	})
 	cmd.RegisterFlagCompletionFunc("basis", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"FLAT", "PER_UNIT", "PERCENTAGE"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -16547,8 +16628,8 @@ func newPaymentRequestsCreateCmd() *cobra.Command {
 	cmd.Flags().String("start-date", "", "The date that the payment request started.")
 	cmd.Flags().String("end-date", "", "The date that the payment request ended (if applicable).")
 	cmd.Flags().Float64("rate", 0, "The rate for the payment request.")
-	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request.")
-	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request.")
+	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. Pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.")
 	cmd.Flags().String("comments", "", "Comments related to the payment request.")
 	cmd.Flags().String("timesheet", "", "The timesheet to link to the payment request.")
 	return cmd
@@ -16740,8 +16821,8 @@ func newPaymentRequestsUpdateCmd() *cobra.Command {
 	cmd.Flags().String("start-date", "", "The date that the payment request started.")
 	cmd.Flags().String("end-date", "", "The date that the payment request ended (if applicable).")
 	cmd.Flags().Float64("rate", 0, "The rate for the payment request.")
-	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request.")
-	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request.")
+	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. Pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.")
 	cmd.Flags().String("comments", "", "Comments related to the payment request.")
 	cmd.Flags().String("timesheet", "", "The timesheet to link to the payment request.")
 	cmd.Flags().String("purchase-order-number", "", "The purchase order number for the payment request.")
@@ -18513,18 +18594,18 @@ var repricepayitemHoistedColumns = []output.Column{
 	{Header: "Account ID", Field: "account.id"},
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
-	{Header: "Role", Field: "role"},
 	{Header: "Basis", Field: "basis"},
 	{Header: "Unit", Field: "unit"},
 	{Header: "Unit Label", Field: "unitLabel"},
+	{Header: "Currency", Field: "currency"},
 }
 
 // NewRepricePayItemCmd creates the reprice-pay-item resource command.
 func NewRepricePayItemCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "reprice-pay-item",
-		Short:   "**Experimental.** Give a pay item a new price from a date.",
-		Example: "  # Using a JSON input file:\n  worksome reprice-pay-item --input payload.json\n\n  # Using flags:\n  worksome reprice-pay-item --pay-item \\\"value\\\" --price \\\"value\\\" --effective-at \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"effectiveAt\": \"2024-01-01\",\n    \"payItem\": \"<id>\",\n    \"price\": 0\n  }",
+		Short:   "**Experimental.** Give a pay item a new price or percentage from a date.",
+		Example: "  # Using a JSON input file:\n  worksome reprice-pay-item --input payload.json\n\n  # Using flags:\n  worksome reprice-pay-item --pay-item \\\"value\\\" --price \\\"value\\\" --percentage \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"effectiveAt\": \"2024-01-01\",\n    \"payItem\": \"<id>\",\n    \"percentage\": 0,\n    \"price\": 0\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -18558,6 +18639,10 @@ func NewRepricePayItemCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetFloat64("price")
 				inputObj["price"] = v
 			}
+			if cmd.Flags().Changed("percentage") {
+				v, _ := cmd.Flags().GetFloat64("percentage")
+				inputObj["percentage"] = v
+			}
 			if cmd.Flags().Changed("effective-at") {
 				v, _ := cmd.Flags().GetString("effective-at")
 				inputObj["effectiveAt"] = v
@@ -18569,7 +18654,7 @@ func NewRepricePayItemCmd() *cobra.Command {
 			}
 			// Name every missing required field here, rather than letting the
 			// server reject the request one field at a time.
-			if err := requireFields(inputObj, []requiredField{{"payItem", "pay-item"}, {"price", "price"}, {"effectiveAt", "effective-at"}}); err != nil {
+			if err := requireFields(inputObj, []requiredField{{"payItem", "pay-item"}, {"effectiveAt", "effective-at"}}); err != nil {
 				return err
 			}
 			dryRun, _ := cmd.Flags().GetBool("dry-run")
@@ -18591,7 +18676,8 @@ func NewRepricePayItemCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("pay-item", "", "The ID of the pay item to reprice.")
-	cmd.Flags().Float64("price", 0, "The new price, in the pay item's currency.")
+	cmd.Flags().Float64("price", 0, "The new price of a flat or per-unit pay item, in its currency and in major units (such as dollars, not cents). Required for those, and must be absent for percentage pay items.")
+	cmd.Flags().Float64("percentage", 0, "The new percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be absent for flat and per-unit pay items.")
 	cmd.Flags().String("effective-at", "", "The date the new price takes effect. Cannot be in the past.")
 	return cmd
 }
