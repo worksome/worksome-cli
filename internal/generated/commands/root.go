@@ -7,6 +7,7 @@ import "github.com/spf13/cobra"
 func RegisterAll(root *cobra.Command) {
 	root.AddCommand(NewAcceptBidCmd())
 	root.AddCommand(NewAccountsCmd())
+	root.AddCommand(NewAiPaymentRequestDraftsCmd())
 	root.AddCommand(NewApprovalApprovablesCmd())
 	root.AddCommand(NewApprovalRulesCmd())
 	root.AddCommand(NewApprovalStatesCmd())
@@ -30,6 +31,7 @@ func RegisterAll(root *cobra.Command) {
 	root.AddCommand(NewClientSuppliersCmd())
 	root.AddCommand(NewCompaniesCmd())
 	root.AddCommand(NewCompanyClientsCmd())
+	root.AddCommand(NewCompanyCountriesCmd())
 	root.AddCommand(NewCompanyRecruiterRegionsCmd())
 	root.AddCommand(NewCompanyRecruitersCmd())
 	root.AddCommand(NewCompanySupplierOwnersCmd())
@@ -81,6 +83,7 @@ func RegisterAll(root *cobra.Command) {
 	root.AddCommand(NewPaymentRequestsCmd())
 	root.AddCommand(NewPreviewDocumentCheckCmd())
 	root.AddCommand(NewProjectsCmd())
+	root.AddCommand(NewRecheckDocumentCheckCmd())
 	root.AddCommand(NewRecruiterCandidatesCmd())
 	root.AddCommand(NewRecruitersCmd())
 	root.AddCommand(NewReinviteTrustedContactCmd())

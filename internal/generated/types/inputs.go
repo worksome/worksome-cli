@@ -47,7 +47,7 @@ type AcceptBidInput struct {
 	ClosingMessage *string `json:"closingMessage,omitempty"`
 	// Attached documents.
 	Attachments []string `json:"attachments,omitempty"`
-	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
+	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. A pay item with no price there either is refused. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
 	PayItems []PayItemAssignmentInput `json:"payItems,omitempty"`
 	// An identifier associated with the hire from an external system.
 	ExternalIdentifier *string `json:"externalIdentifier,omitempty"`
@@ -391,6 +391,8 @@ type CreateCustomFieldInput struct {
 	SharedWithClients *bool `json:"sharedWithClients,omitempty"`
 	// Configures the field's values to be visible to staffing agencies the company shares the job with.
 	SharedWithStaffingAgencies *bool `json:"sharedWithStaffingAgencies,omitempty"`
+	// For hire fields, the job field to copy the value from when a hire is created. Only text, date and yes/no fields can auto-fill, from a job field of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.
+	AutofillFromCustomField *string `json:"autofillFromCustomField,omitempty"`
 	// The list of options which will be available for custom field values. Only applies to some custom field types (e.g. 'SINGLE_SELECT')
 	Options []CustomFieldCustomFieldOptionInput `json:"options,omitempty"`
 }
@@ -523,18 +525,20 @@ type CreatePayItemInput struct {
 	Account string `json:"account"`
 	// The name of the pay item.
 	Name string `json:"name"`
-	// What kind of pay the pay item is.
-	Role PayItemRole `json:"role"`
-	// How the pay item's price is worked out. Must be 'FLAT' or 'PER_UNIT'.
+	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
-	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat ones.
+	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones.
 	Unit *PayItemUnit `json:"unit,omitempty"`
 	// The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.
 	UnitLabel *string `json:"unitLabel,omitempty"`
-	// The currency the pay item is priced in.
-	Currency Currency `json:"currency"`
-	// The pay item's starting price, in its currency. Leave out to price it later.
+	// The currency the pay item is priced in. Required for flat and per-unit pay items, and must be absent for percentage ones, which have no currency.
+	Currency *Currency `json:"currency,omitempty"`
+	// The pay item's starting price, in its currency and in major units (such as dollars, not cents). Leave out to price it later. Must be absent for percentage pay items.
 	Price *float64 `json:"price,omitempty"`
+	// The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later. Must be absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
+	// The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
+	RelativeTo *string `json:"relativeTo,omitempty"`
 	// The date the starting price takes effect. Defaults to today, and cannot be in the past.
 	EffectiveAt *string `json:"effectiveAt,omitempty"`
 }
@@ -557,9 +561,9 @@ type CreatePaymentRequestInput struct {
 	ExpenseReports []string `json:"expenseReports,omitempty"`
 	// The rate for the payment request.
 	Rate *float64 `json:"rate,omitempty"`
-	// The billable time for the payment request.
+	// The billable time for the payment request. Pay item charge lines are added to the total on top of it.
 	BillableTime *float64 `json:"billableTime,omitempty"`
-	// The billable total for the payment request.
+	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.
 	BillableTotal *float64 `json:"billableTotal,omitempty"`
 	// Comments related to the payment request.
 	Comments string `json:"comments"`
@@ -567,6 +571,8 @@ type CreatePaymentRequestInput struct {
 	TaxLines []TaxLineInput `json:"taxLines,omitempty"`
 	// The timesheet to link to the payment request.
 	Timesheet *string `json:"timesheet,omitempty"`
+	// **Experimental.** The pay items to charge a quantity of. Pay items that a line of the linked timesheet can carry are charged from the timesheet's lines, so they are refused when a timesheet is linked. A percentage pay item takes a quantity in its base's unit, never a price: each percentage item's quantity is at most its base's quantity on its own, which is 'billableTime' for the contract's rate and the linked pay item's quantity otherwise. Several percentage items can cover the same hours. Refused while pay items are not available to you.
+	PayItems []PaymentRequestPayItemInput `json:"payItems,omitempty"`
 }
 
 // CreateProjectInput — The input used for projects.
@@ -1009,6 +1015,12 @@ type DocumentCheckSettingsInput struct {
 	Values []DocumentCheckValueDefinitionInput `json:"values,omitempty"`
 	// An uploaded example of a genuine document of this kind (see the 'uploadFiles' mutation).
 	ReferenceFile *string `json:"referenceFile,omitempty"`
+	// Whether a document must be approved before the record it belongs to can continue. Allowed only on a company's required field that someone outside the company fills in: a hire field the worker or staffing agency answers, or a trusted contact field the worker sees and answers. Defaults to 'NOT_REQUIRED', and is switched back to 'NOT_REQUIRED' when the field is changed so that it no longer qualifies.
+	Approval *DocumentCheckApproval `json:"approval,omitempty"`
+	// How many days before a document expires to send a reminder, from 0 (none) to 365. Defaults to 30.
+	ExpiryReminderDays *int `json:"expiryReminderDays,omitempty"`
+	// The kind of document the settings were started from. Leave it out when they were written from scratch.
+	Template *DocumentCheckTemplate `json:"template,omitempty"`
 }
 
 // DocumentCheckValueDefinitionInput — An additional value to read from documents.
@@ -1091,9 +1103,11 @@ type FileUploadCustomFieldValueInput struct {
 type ForwardCandidateInput struct {
 	// The source candidate to present.
 	SourceCandidate string `json:"sourceCandidate"`
+	// **Experimental.** The source candidate's bid that the markup was set against. When given, the candidate is not presented if the staffing agency has since changed its bid, so the client is never offered prices the markup was not set for.
+	Bid *string `json:"bid,omitempty"`
 	// The MSP markup fee to apply on top of the worker rate.
 	Fee FeeInput `json:"fee"`
-	// **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is the bid's price plus the markup. A pay item left out takes no markup.
+	// **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is the bid's price plus the markup. A pay item left out takes no markup. Must leave out percentage pay items.
 	PayItemMarkups []PayItemMarkupInput `json:"payItemMarkups,omitempty"`
 	// An optional brief describing the candidate.
 	Brief *string `json:"brief,omitempty"`
@@ -1183,7 +1197,7 @@ type HireInput struct {
 	Owners []string `json:"owners,omitempty"`
 	// The description for the hire. If not provided and a job is provided, the job description will be used. This description is used on the draft contract.
 	HireDescription *string `json:"hireDescription,omitempty"`
-	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. Requires 'job'. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
+	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. A pay item with no price there either is refused. Requires 'job'. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
 	PayItems []PayItemAssignmentInput `json:"payItems,omitempty"`
 }
 
@@ -1243,6 +1257,18 @@ type JobCandidateOrderByClauseInput struct {
 	Column JobCandidateOrderByColumn `json:"column"`
 	// The sorting order for the associated sorting column.
 	Order SortOrder `json:"order"`
+}
+
+// JobPayItemInput — **Experimental.** A pay item on a job: one that exists, or a new one to add to the company's catalogue when the job is saved. Give exactly one of 'payItem' and 'newPayItem'.
+type JobPayItemInput struct {
+	// The ID of an existing pay item.
+	PayItem *string `json:"payItem,omitempty"`
+	// A new pay item, added to the catalogue without a default price when the job is saved. Only accepted when the company whose catalogue it joins allows new pay items from the job and hire forms.
+	NewPayItem *NewJobPayItemInput `json:"newPayItem,omitempty"`
+	// The price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not cents). Leave out to offer the pay item without a price. Must be absent for percentage pay items.
+	Price *float64 `json:"price,omitempty"`
+	// The percentage of a percentage pay item, above 0: 20 is 20%. Leave out to offer the pay item without a percentage. Must be absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
 }
 
 // JobShareOrderByClauseInput — An input for ordering job shares.
@@ -1317,6 +1343,18 @@ type MultiSelectCustomFieldValueInput struct {
 	Values []string `json:"values"`
 }
 
+// NewJobPayItemInput — **Experimental.** A new pay item to add to the catalogue of the job's company. On an MSP's copy of a client job, it goes into the client job's company's catalogue, under that company's setting.
+type NewJobPayItemInput struct {
+	// The name of the pay item.
+	Name string `json:"name"`
+	// How the pay item's price is worked out. A new percentage pay item applies to the contract's rate.
+	Basis PayItemBasis `json:"basis"`
+	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones.
+	Unit *PayItemUnit `json:"unit,omitempty"`
+	// The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.
+	UnitLabel *string `json:"unitLabel,omitempty"`
+}
+
 // OnboardEmploymentInput — Input for onboarding an employment.
 type OnboardEmploymentInput struct {
 	// The ID of the employment to onboard.
@@ -1351,15 +1389,17 @@ type OwnerInput struct {
 type PayItemAssignmentInput struct {
 	// The ID of the pay item.
 	PayItem string `json:"payItem"`
-	// The price, in the job's or contract's currency. On a job, leave out to offer the pay item without a price. On a contract, leave out to take the job's price for it, or else the pay item's current price.
+	// The price of a flat or per-unit pay item, in the job's or contract's currency and in major units (such as dollars, not cents). On a job, leave out to offer the pay item without a price. On a contract, leave out to take the job's price for it, or else the pay item's current price. Must be absent for percentage pay items.
 	Price *float64 `json:"price,omitempty"`
+	// The percentage of a percentage pay item, above 0: 20 is 20%. On a job, leave out to offer the pay item without a percentage. On a contract, leave out to take the job's percentage for it, or else the pay item's current percentage. Must be absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
 }
 
 // PayItemMarkupInput — **Experimental.** The MSP markup on a pay item of a bid presented to the client.
 type PayItemMarkupInput struct {
-	// The ID of the pay item, one of the source candidate's bid's pay items.
+	// The ID of the pay item, one of the source candidate's bid's flat or per-unit pay items. A percentage pay item takes no markup: the client pays the worker's percentage, so it is refused here.
 	PayItem string `json:"payItem"`
-	// The markup, read by its basis: an amount in the bid's currency, or a fraction of the bid's price (0.125 is 12.5%).
+	// The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not cents), or a fraction of the bid's price (0.125 is 12.5%).
 	Amount float64 `json:"amount"`
 	// Whether the markup is an amount added to the bid's price or a percentage of it.
 	Basis PayItemMarkupBasis `json:"basis"`
@@ -1373,12 +1413,22 @@ type PaymentRequestOrderByClauseInput struct {
 	Order *SortOrder `json:"order,omitempty"`
 }
 
-// PitchedPayItemInput — **Experimental.** A candidate's price for a pay item of the job, on a submission of candidates.
+// PaymentRequestPayItemInput — **Experimental.** The quantity of a pay item to charge on a payment request.
+type PaymentRequestPayItemInput struct {
+	// The pay item to charge. It must be one that the contract in force on the payment request's start date offers a quantity for, as listed by 'Contract.paymentRequestPayItems'.
+	PayItem string `json:"payItem"`
+	// The quantity to charge, in the pay item's unit, up to 99,999.99. A flat pay item is charged once, so its quantity is 1. A quantity of 0 charges nothing for the pay item.
+	Quantity float64 `json:"quantity"`
+}
+
+// PitchedPayItemInput — **Experimental.** A candidate's price or percentage for a pay item of the job, on a submission of candidates.
 type PitchedPayItemInput struct {
 	// The ID of the pay item, one of the job's 'pitchPayItems'.
 	PayItem string `json:"payItem"`
-	// The candidate's price, in the job's currency.
-	Price float64 `json:"price"`
+	// The candidate's price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not cents). Required for those, and must be absent for percentage pay items.
+	Price *float64 `json:"price,omitempty"`
+	// The candidate's percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
 }
 
 // PreviewDocumentCheckInput — A trial document check.
@@ -1419,6 +1469,14 @@ type RateRangeInput struct {
 	Minimum float64 `json:"minimum"`
 	// The maximum payment amount per specified rate type.
 	Maximum float64 `json:"maximum"`
+}
+
+// RecheckDocumentCheckInput — The document check to read again.
+type RecheckDocumentCheckInput struct {
+	// The document check.
+	DocumentCheck string `json:"documentCheck"`
+	// The 'id' of the 'record' of the 'DocumentCheck' being checked again, so the result comes back for that record. It must be a record the file is saved on. Without it, the first record the file is saved on is used.
+	Record *string `json:"record,omitempty"`
 }
 
 // RecruiterInput — The input object used for all the information required to attribute a recruiter.
@@ -1493,8 +1551,10 @@ type RemoveRecruiterOnboardingDocumentsInput struct {
 type RepricePayItemInput struct {
 	// The ID of the pay item to reprice.
 	PayItem string `json:"payItem"`
-	// The new price, in the pay item's currency.
-	Price float64 `json:"price"`
+	// The new price of a flat or per-unit pay item, in its currency and in major units (such as dollars, not cents). Required for those, and must be absent for percentage pay items.
+	Price *float64 `json:"price,omitempty"`
+	// The new percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
 	// The date the new price takes effect. Cannot be in the past.
 	EffectiveAt string `json:"effectiveAt"`
 }
@@ -1511,8 +1571,10 @@ type ReviewDocumentCheckInput struct {
 	DocumentCheck string `json:"documentCheck"`
 	// True to approve, false to decline.
 	Approved bool `json:"approved"`
-	// Why the document was declined.
+	// Why the document was declined. The uploader sees it.
 	Reason *string `json:"reason,omitempty"`
+	// The 'id' of the 'record' of the 'DocumentCheck' being reviewed. The decision counts for that record only. It must be a record the file is saved on. Without it, the first record the file is saved on is used.
+	Record *string `json:"record,omitempty"`
 }
 
 // ReviewRecruiterInput — Input for recording a company's compliance review of a staffing agency. The reviewer is the authenticated user; the company is the user's active account. The review record is scoped to (recruiter, company).
@@ -1707,7 +1769,7 @@ type SubmitJobCandidateInput struct {
 	Files []string `json:"files,omitempty"`
 	// Whether the candidate is submitted as managed or referred. Only used when the client allows mixed submission types, where it is required. Otherwise it comes from the supplier's settings.
 	SubmissionType *CandidateSubmissionType `json:"submissionType,omitempty"`
-	// **Experimental.** The candidate's price for each pay item of the job that a submission must price ('Job.pitchPayItems'). Required, with every one of them, when the job has any.
+	// **Experimental.** The candidate's price or percentage for each pay item of the job that a submission must price ('Job.pitchPayItems'): a percentage for a percentage pay item, a price for any other. Required, with every one of them, when the job has any.
 	PayItems []PitchedPayItemInput `json:"payItems,omitempty"`
 }
 
@@ -1793,6 +1855,14 @@ type TrustedContactOrderByClauseInput struct {
 	Field TrustedContactOrderByColumn `json:"field"`
 	// The direction to order by.
 	Order SortOrder `json:"order"`
+}
+
+// UpdateAiPaymentRequestDraftsInput — An input for turning AI-drafted payment requests on or off.
+type UpdateAiPaymentRequestDraftsInput struct {
+	// The worker whose payment requests are drafted.
+	Worker string `json:"worker"`
+	// Whether Worksome Intelligence drafts the worker's next payment request.
+	Enabled bool `json:"enabled"`
 }
 
 // UpdateApprovalDataInput — The updatable fields on an approval flow when updating via the workflow tree.
@@ -1903,6 +1973,8 @@ type UpdateCustomFieldInput struct {
 	SharedWithClients *bool `json:"sharedWithClients,omitempty"`
 	// Configures the field's values to be visible to staffing agencies the company shares the job with.
 	SharedWithStaffingAgencies *bool `json:"sharedWithStaffingAgencies,omitempty"`
+	// For hire fields, the job field to copy the value from when a hire is created. Send null to turn auto-fill off; leave it out to keep the current job field. Only text, date and yes/no fields can auto-fill, from a job field of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.
+	AutofillFromCustomField *string `json:"autofillFromCustomField,omitempty"`
 	// The list of options which will be available for custom field values. Only applies to some field types (e.g. 'SINGLE_SELECT').
 	Options []CustomFieldCustomFieldOptionInput `json:"options,omitempty"`
 }
@@ -1969,8 +2041,8 @@ type UpdateJobInput struct {
 	Skills []string `json:"skills,omitempty"`
 	// The files to be attached to the job.
 	Attachments []string `json:"attachments,omitempty"`
-	// **Experimental.** The pay items the job offers, each with its price. The list replaces the job's saved pay items. Leave out to keep them as they are. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
-	PayItems []PayItemAssignmentInput `json:"payItems,omitempty"`
+	// **Experimental.** The pay items the job offers, each with its price. The list replaces the job's saved pay items. Leave out to keep them as they are. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet. An entry can instead add a new pay item to the catalogue ('newPayItem') when the company whose catalogue the job picks from allows it.
+	PayItems []JobPayItemInput `json:"payItems,omitempty"`
 	// The project type of the job.
 	Association *Association `json:"association,omitempty"`
 	// The expected experience level required for the job.
@@ -2087,9 +2159,9 @@ type UpdatePaymentRequestInput struct {
 	ExpenseReports []string `json:"expenseReports,omitempty"`
 	// The rate for the payment request.
 	Rate *float64 `json:"rate,omitempty"`
-	// The billable time for the payment request.
+	// The billable time for the payment request. Pay item charge lines are added to the total on top of it.
 	BillableTime *float64 `json:"billableTime,omitempty"`
-	// The billable total for the payment request.
+	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.
 	BillableTotal *float64 `json:"billableTotal,omitempty"`
 	// Comments related to the payment request.
 	Comments *string `json:"comments,omitempty"`
@@ -2099,6 +2171,8 @@ type UpdatePaymentRequestInput struct {
 	Timesheet *string `json:"timesheet,omitempty"`
 	// The purchase order number for the payment request.
 	PurchaseOrderNumber *string `json:"purchaseOrderNumber,omitempty"`
+	// **Experimental.** The pay items to charge a quantity of. The list replaces the payment request's pay item quantities: a pay item left out of it is removed, and an empty list removes them all. Leave the field out to keep them as they are. Pay items that a line of the linked timesheet can carry are charged from the timesheet's lines, so they are refused when a timesheet is linked. A percentage pay item takes a quantity in its base's unit, never a price, and each percentage item's quantity is at most its base's quantity on its own, so an update that lowers 'billableTime' below one of them is refused unless the same call lowers it. Refused while pay items are not available to you.
+	PayItems []PaymentRequestPayItemInput `json:"payItems,omitempty"`
 }
 
 // UpdateProjectInput — An input for updating an existing project.
