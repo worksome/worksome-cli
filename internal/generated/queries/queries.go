@@ -53,6 +53,24 @@ func (q *Querier) Accounts(ctx context.Context, vars map[string]any) (map[string
 	return result, nil
 }
 
+// UpdateAiPaymentRequestDrafts — Turn AI-drafted payment requests on or off for a worker. Turning them on is only available to workers the feature is released to; turning them off always works.
+func (q *Querier) UpdateAiPaymentRequestDrafts(ctx context.Context, vars map[string]any) (map[string]any, error) {
+	query := `mutation UpdateAiPaymentRequestDrafts($input: UpdateAiPaymentRequestDraftsInput!) {
+	updateAiPaymentRequestDrafts(input: $input) 
+}`
+	var result map[string]any
+	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "", vars, &result)
+	if err != nil {
+		return nil, client.WrapOperation("updateAiPaymentRequestDrafts", err)
+	}
+	if data, ok := result["updateAiPaymentRequestDrafts"]; ok {
+		if m, ok := data.(map[string]any); ok {
+			return m, nil
+		}
+	}
+	return result, nil
+}
+
 // ApprovalApprovable — Get a specific approval request by ID.
 func (q *Querier) ApprovalApprovable(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query ApprovalApprovable($id: ID!) {
@@ -102,7 +120,7 @@ func (q *Querier) ActionApprovalApprovable(ctx context.Context, vars map[string]
 	return result, nil
 }
 
-// ApprovalRule — Get a specific approval rule by ID.
+// ApprovalRule — Get a specific approval rule by ID. Requires the 'manage-approvals' team permission on the owning company or one of its organisations. Returns null without it.
 func (q *Querier) ApprovalRule(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query ApprovalRule($id: ID!) {
 	approvalRule(id: $id) { id approval { id name status description createdAt updatedAt } fields { id title slug description createdAt updatedAt } rules { id createdAt updatedAt } approvers { id createdAt updatedAt } approverCount createdAt updatedAt }
@@ -120,7 +138,7 @@ func (q *Querier) ApprovalRule(ctx context.Context, vars map[string]any) (map[st
 	return result, nil
 }
 
-// ApprovalRules — List all approval rules accessible to the authenticated user.
+// ApprovalRules — List all approval rules accessible to the authenticated user. Requires the 'manage-approvals' team permission on the owning company or one of its organisations. Rules of companies where the user does not have it are left out, so the list can be empty.
 func (q *Querier) ApprovalRules(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query ApprovalRules($accounts: [ID!], $first: Int! = 10, $page: Int) {
 	approvalRules(accounts: $accounts, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id approval { id name status description createdAt updatedAt } fields { id title slug description createdAt updatedAt } rules { id createdAt updatedAt } approvers { id createdAt updatedAt } approverCount createdAt updatedAt } }
@@ -231,7 +249,7 @@ func (q *Querier) UpdateApproval(ctx context.Context, vars map[string]any) (map[
 	return result, nil
 }
 
-// Approver — Get a specific approver assignment by ID.
+// Approver — Get a specific approver assignment by ID. Requires the 'manage-approvals' team permission on the owning company or one of its organisations. Returns null without it.
 func (q *Querier) Approver(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Approver($id: ID!) {
 	approver(id: $id) { id approvalRule { id createdAt updatedAt } userGroup { id name description status } position createdAt updatedAt }
@@ -249,7 +267,7 @@ func (q *Querier) Approver(ctx context.Context, vars map[string]any) (map[string
 	return result, nil
 }
 
-// Approvers — List approver assignments, optionally filtered by approval rule.
+// Approvers — List approver assignments, optionally filtered by approval rule. Requires the 'manage-approvals' team permission on the owning company or one of its organisations. Approvers of companies where the user does not have it are left out, so the list can be empty.
 func (q *Querier) Approvers(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Approvers($accounts: [ID!], $approvalRule: ID, $first: Int! = 10, $page: Int) {
 	approvers(accounts: $accounts, approvalRule: $approvalRule, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id approvalRule { id createdAt updatedAt } userGroup { id name description status } position createdAt updatedAt } }
@@ -301,7 +319,7 @@ func (q *Querier) UpdateApprover(ctx context.Context, vars map[string]any) (map[
 // ArchivePayItem — **Experimental.** Archive a pay item so it can no longer be offered or selected. Jobs and contracts that already use it keep it.
 func (q *Querier) ArchivePayItem(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation ArchivePayItem($input: ArchivePayItemInput!) {
-	archivePayItem(input: $input) { id account { __typename id name avatar } name role basis unit unitLabel currency status }
+	archivePayItem(input: $input) { id account { __typename id name avatar } name basis unit unitLabel currency relativeTo { id name currency status } status }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PayItem", vars, &result)
@@ -471,7 +489,7 @@ func (q *Querier) InviteCandidateToOnboard(ctx context.Context, vars map[string]
 // CheckCustomFieldDocument — Check a file uploaded to a document-checked custom field with AI. Call it once the file is uploaded, before saving the field value, so the uploader sees the result straight away. A file is only checked once per field: calling it again returns the existing check, unless reading it failed for a passing reason and nobody has decided on it yet. Limited to 30 calls a minute per user.
 func (q *Querier) CheckCustomFieldDocument(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation CheckCustomFieldDocument($input: CheckCustomFieldDocumentInput!) {
-	checkCustomFieldDocument(input: $input) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview }
+	checkCustomFieldDocument(input: $input) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview record { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } approval gateState isExpired isReadable viewerCanRecheck }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "DocumentCheck", vars, &result)
@@ -504,7 +522,7 @@ func (q *Querier) SetChecklistCheckState(ctx context.Context, vars map[string]an
 	return result, nil
 }
 
-// Classification — Get a specific classification by ID.
+// Classification — Get a specific classification by ID. Only the parties that can see the classification's hire get a result.
 func (q *Querier) Classification(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Classification($id: ID!) {
 	classification(id: $id) { id user { id name avatar createdAt updatedAt } hire { id number title createdAt updatedAt startDate endDate currency status } company { id name currency market avatar } freelancer { id name firstName lastName middleName avatar initials currency } type description complianceName status acceptedStatus result { label title } pdfUrl pdfDownloadUrl overridesAnother overrideReason overrideUser { id name avatar createdAt updatedAt } disputesAnother hasUnknownAnswers hasUpdatedAnswers hasWorkerCompletedAnswers hasWorkerFields hasWorkerCompletedFields canChange canOverride hasHireBlockingCondition hasPendingApproval title wcrTerm hasUpdatedHire isReclassificationRequired isClassificationActionRequired endClientInputComplete canCreateResult hasDontKnowAnswers createdAt updatedAt }
@@ -522,7 +540,7 @@ func (q *Querier) Classification(ctx context.Context, vars map[string]any) (map[
 	return result, nil
 }
 
-// Classifications — Get all classifications for a specific hire.
+// Classifications — Get all classifications for a specific hire. Only the parties that can see the hire get its classifications.
 func (q *Querier) Classifications(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Classifications($hire: ID!, $first: Int! = 10, $page: Int) {
 	classifications(hire: $hire, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } hire { id number title createdAt updatedAt startDate endDate currency status } company { id name currency market avatar } freelancer { id name firstName lastName middleName avatar initials currency } type description complianceName status acceptedStatus result { label title } pdfUrl pdfDownloadUrl overridesAnother overrideReason overrideUser { id name avatar createdAt updatedAt } disputesAnother hasUnknownAnswers hasUpdatedAnswers hasWorkerCompletedAnswers hasWorkerFields hasWorkerCompletedFields canChange canOverride hasHireBlockingCondition hasPendingApproval title wcrTerm hasUpdatedHire isReclassificationRequired isClassificationActionRequired endClientInputComplete canCreateResult hasDontKnowAnswers createdAt updatedAt } }
@@ -626,7 +644,7 @@ func (q *Querier) ClientSuppliers(ctx context.Context, vars map[string]any) (map
 // Company — Get a specific company.
 func (q *Querier) Company(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Company($id: ID!) {
-	company(id: $id) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	company(id: $id) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -643,8 +661,8 @@ func (q *Querier) Company(ctx context.Context, vars map[string]any) (map[string]
 
 // Companies — Get a list of companies that the authenticated user has access to.
 func (q *Querier) Companies(ctx context.Context, vars map[string]any) (map[string]any, error) {
-	query := `query Companies($externalIdentifiers: [String!], $organisations: [ID!], $search: String, $orderBy: [CompanyOrderByClauseInput!], $first: Int! = 10, $page: Int) {
-	companies(externalIdentifiers: $externalIdentifiers, organisations: $organisations, search: $search, orderBy: $orderBy, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed } }
+	query := `query Companies($externalIdentifiers: [String!], $organisations: [ID!], $search: String, $orderBy: [CompanyOrderByClauseInput!], $companyCountries: [String!], $first: Int! = 10, $page: Int) {
+	companies(externalIdentifiers: $externalIdentifiers, organisations: $organisations, search: $search, orderBy: $orderBy, companyCountries: $companyCountries, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -663,6 +681,24 @@ func (q *Querier) CompanyClients(ctx context.Context, vars map[string]any) (map[
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CompanySupplier", vars, &result)
 	if err != nil {
 		return nil, client.WrapOperation("companyClients", err)
+	}
+	return result, nil
+}
+
+// CompanyCountries — Get the distinct list of countries the authenticated user's companies are located in.
+func (q *Querier) CompanyCountries(ctx context.Context, vars map[string]any) (map[string]any, error) {
+	query := `query CompanyCountries($organisations: [ID!]) {
+	companyCountries(organisations: $organisations) 
+}`
+	var result map[string]any
+	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "", vars, &result)
+	if err != nil {
+		return nil, client.WrapOperation("companyCountries", err)
+	}
+	if data, ok := result["companyCountries"]; ok {
+		if m, ok := data.(map[string]any); ok {
+			return m, nil
+		}
 	}
 	return result, nil
 }
@@ -876,7 +912,7 @@ func (q *Querier) ComplianceReviewChanges(ctx context.Context, vars map[string]a
 // Contract — Get a specific contract.
 func (q *Querier) Contract(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Contract($id: ID!) {
-	contract(id: $id) { id jobName jobDescription locationPreference status startDate endDate location { state } address currency rateType rate purchaseOrderNumber companyCvr pdfUrl paymentTermMethod paymentTerm termsAccepted termsAcceptedAt workerAcceptedAt effectiveAt createdAt workerSignature job { id number name description market status currency startDate endDate completed url createdAt updatedAt } worker { id name firstName lastName middleName avatar initials currency } company { id name currency market avatar } companyContact { id name avatar createdAt updatedAt } businessEntity { id type name } companyName companyLocation { state } files { id name title url createdAt updatedAt } contractDocuments { id createdAt updatedAt } payItems { id currency status } timesheetLinePayItems { currency } }
+	contract(id: $id) { id jobName jobDescription locationPreference status startDate endDate location { state } address currency rateType rate purchaseOrderNumber companyCvr pdfUrl paymentTermMethod paymentTerm termsAccepted termsAcceptedAt workerAcceptedAt effectiveAt createdAt workerSignature job { id number name description market status currency startDate endDate completed url createdAt updatedAt } worker { id name firstName lastName middleName avatar initials currency } company { id name currency market avatar } companyContact { id name avatar createdAt updatedAt } businessEntity { id type name } companyName companyLocation { state } files { id name title url createdAt updatedAt } contractDocuments { id createdAt updatedAt } payItems { id currency status } timesheetLinePayItems { currency } paymentRequestPayItems { id currency status } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Contract", vars, &result)
@@ -894,7 +930,7 @@ func (q *Querier) Contract(ctx context.Context, vars map[string]any) (map[string
 // Contracts — Get a list of contracts.
 func (q *Querier) Contracts(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Contracts($accounts: [ID!], $currencies: [Currency!], $statuses: [ContractStatus!], $locationPreferences: [LocationPreference!], $first: Int! = 10, $page: Int) {
-	contracts(accounts: $accounts, currencies: $currencies, statuses: $statuses, locationPreferences: $locationPreferences, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id jobName jobDescription locationPreference status startDate endDate location { state } address currency rateType rate purchaseOrderNumber companyCvr pdfUrl paymentTermMethod paymentTerm termsAccepted termsAcceptedAt workerAcceptedAt effectiveAt createdAt workerSignature job { id number name description market status currency startDate endDate completed url createdAt updatedAt } worker { id name firstName lastName middleName avatar initials currency } company { id name currency market avatar } companyContact { id name avatar createdAt updatedAt } businessEntity { id type name } companyName companyLocation { state } files { id name title url createdAt updatedAt } contractDocuments { id createdAt updatedAt } payItems { id currency status } timesheetLinePayItems { currency } } }
+	contracts(accounts: $accounts, currencies: $currencies, statuses: $statuses, locationPreferences: $locationPreferences, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id jobName jobDescription locationPreference status startDate endDate location { state } address currency rateType rate purchaseOrderNumber companyCvr pdfUrl paymentTermMethod paymentTerm termsAccepted termsAcceptedAt workerAcceptedAt effectiveAt createdAt workerSignature job { id number name description market status currency startDate endDate completed url createdAt updatedAt } worker { id name firstName lastName middleName avatar initials currency } company { id name currency market avatar } companyContact { id name avatar createdAt updatedAt } businessEntity { id type name } companyName companyLocation { state } files { id name title url createdAt updatedAt } contractDocuments { id createdAt updatedAt } payItems { id currency status } timesheetLinePayItems { currency } paymentRequestPayItems { id currency status } } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Contract", vars, &result)
@@ -956,7 +992,7 @@ func (q *Querier) Countries(ctx context.Context, vars map[string]any) (map[strin
 // CustomFieldDocumentCheck — The check of a file on a document-checked custom field, or null when it has not been checked. A check belongs to the field and the file. If the file is attached to more than one record, the rules on the hire and the holder's name use the first; read 'documentCheck' on a custom field value for the result for one record.
 func (q *Querier) CustomFieldDocumentCheck(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query CustomFieldDocumentCheck($customField: ID!, $file: ID!) {
-	customFieldDocumentCheck(customField: $customField, file: $file) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview }
+	customFieldDocumentCheck(customField: $customField, file: $file) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview record { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } approval gateState isExpired isReadable viewerCanRecheck }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "DocumentCheck", vars, &result)
@@ -974,7 +1010,7 @@ func (q *Querier) CustomFieldDocumentCheck(ctx context.Context, vars map[string]
 // CustomField — Get a specific custom field.
 func (q *Querier) CustomField(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query CustomField($id: ID!) {
-	customField(id: $id) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt }
+	customField(id: $id) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -992,7 +1028,7 @@ func (q *Querier) CustomField(ctx context.Context, vars map[string]any) (map[str
 // CustomFields — Get a list of custom fields.
 func (q *Querier) CustomFields(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query CustomFields($accounts: [ID!], $approval: Boolean, $appliesTo: [TypeSupportingCustomFieldValues!], $includeArchived: Boolean, $first: Int! = 10, $page: Int) {
-	customFields(accounts: $accounts, approval: $approval, appliesTo: $appliesTo, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt } }
+	customFields(accounts: $accounts, approval: $approval, appliesTo: $appliesTo, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1005,7 +1041,7 @@ func (q *Querier) CustomFields(ctx context.Context, vars map[string]any) (map[st
 // CreateCustomField — Create a custom field.
 func (q *Querier) CreateCustomField(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation CreateCustomField($input: CreateCustomFieldInput!) {
-	createCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt }
+	createCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1023,7 +1059,7 @@ func (q *Querier) CreateCustomField(ctx context.Context, vars map[string]any) (m
 // DeleteCustomField — Delete a custom field. All fields details must be provided.
 func (q *Querier) DeleteCustomField(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation DeleteCustomField($input: DeleteCustomFieldInput!) {
-	deleteCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt }
+	deleteCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1041,7 +1077,7 @@ func (q *Querier) DeleteCustomField(ctx context.Context, vars map[string]any) (m
 // UpdateCustomField — Update a custom field. All fields must be provided.
 func (q *Querier) UpdateCustomField(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation UpdateCustomField($input: UpdateCustomFieldInput!) {
-	updateCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt }
+	updateCustomField(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1059,7 +1095,7 @@ func (q *Querier) UpdateCustomField(ctx context.Context, vars map[string]any) (m
 // SetCustomFieldsArchived — Archive or unarchive a custom field. The field is offered or stops being offered for input, but its existing values stay readable.
 func (q *Querier) SetCustomFieldsArchived(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation SetCustomFieldsArchived($input: SetCustomFieldsArchivedInput!) {
-	setCustomFieldsArchived(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt }
+	setCustomFieldsArchived(input: $input) { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1355,7 +1391,7 @@ func (q *Querier) Gate(ctx context.Context, vars map[string]any) (map[string]any
 // HireInvitation — The questions a hire's company asks its worker, with only the hire details needed to answer them. Available to the hire's worker, or the staffing agency managing them. Unlike 'hire', this also works while the hire is a draft waiting on answers, and never exposes commercial terms.
 func (q *Querier) HireInvitation(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query HireInvitation($id: ID!) {
-	hireInvitation(id: $id) { hireId number workerName company { id name currency market avatar } companyName jobTitle jobDescription startDate endDate workLocation isDraft requiredCustomFieldsComplete customFields { id title slug description createdAt updatedAt } answerableCustomFields { id title slug description createdAt updatedAt } customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } }
+	hireInvitation(id: $id) { hireId number workerName company { id name currency market avatar } companyName jobTitle jobDescription startDate endDate workLocation isDraft requiredCustomFieldsComplete customFields { id title slug description createdAt updatedAt } answerableCustomFields { id title slug description createdAt updatedAt } customFieldsAwaitingApproval { id title slug description createdAt updatedAt } customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "HireInvitation", vars, &result)
@@ -1373,7 +1409,7 @@ func (q *Querier) HireInvitation(ctx context.Context, vars map[string]any) (map[
 // HireInvitations — The draft hires waiting on answers from the viewer (the worker, or the staffing agency managing them).
 func (q *Querier) HireInvitations(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query HireInvitations {
-	hireInvitations { hireId number workerName company { id name currency market avatar } companyName jobTitle jobDescription startDate endDate workLocation isDraft requiredCustomFieldsComplete customFields { id title slug description createdAt updatedAt } answerableCustomFields { id title slug description createdAt updatedAt } customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } }
+	hireInvitations { hireId number workerName company { id name currency market avatar } companyName jobTitle jobDescription startDate endDate workLocation isDraft requiredCustomFieldsComplete customFields { id title slug description createdAt updatedAt } answerableCustomFields { id title slug description createdAt updatedAt } customFieldsAwaitingApproval { id title slug description createdAt updatedAt } customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "HireInvitation", vars, &result)
@@ -1388,7 +1424,7 @@ func (q *Querier) HireInvitations(ctx context.Context, vars map[string]any) (map
 	return result, nil
 }
 
-// Hire — Get a specific hire. All parties of the hire can use this field for seeing their hire.
+// Hire — Get a specific hire. All parties of the hire can use this field for seeing their hire. A team member without access to all hires of a company sees only the hires of that company that they own.
 func (q *Querier) Hire(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Hire($id: ID!) {
 	hire(id: $id) { id customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } number lastPaymentRequestDate latestContract { id status startDate endDate currency createdAt } activeContract { id status startDate endDate currency createdAt } draftContract { id status startDate endDate currency createdAt } pendingContractChanges hasScheduledChanges hasSignedScheduledChange rateChangeDates requiresPaymentRequestPeriods paymentRequestPeriods { startDate endDate } paymentRequestPeriodsStartDate company { id name currency market avatar } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } title recruiter { id name initials avatar } supplier { __typename id name avatar } viewerIsSupplier contractType engagementType engagementTypeLabel engagementTypeSetup engagementTypeSetupLabel contractTypeShort contractTypeLabel usesClassification wcr { id } classification { id type description status title createdAt updatedAt } classificationResult classificationLabel classificationPdfUrl worker { id name firstName lastName middleName avatar initials currency } conversation { id subject url createdAt } employment { id status startDate endDate createdAt updatedAt } createdAt updatedAt startDate endDate recruiterOwnershipStartDate recruiterFee recruiterOwnershipDays recruiterOwnershipIsExpired recruiterOwnershipDaysLeft currency rate rateType status offeredAt externalIdentifier purchaseOrderNumber compliances { actor name applicable completed completedAt type title description } recruiterManagesWorkers attributionManagesWorkers supplierSignatureWaived referralFeesAllowed canRemoveRecruiter canRemindWorkerForBilling user { id name avatar createdAt updatedAt } activeStatus terminationDate canTerminateContract canCancelContract hasMilestones hasEmployment hasDraftContract hasPendingApproval owners { id } viewerCanManageOwners viewerCanViewCompliance endsWithinDays tenure workerEditableCustomFields { id title slug description createdAt updatedAt } workerInvited sourceHire { id number title createdAt updatedAt startDate endDate currency status } supplierHire { id number title createdAt updatedAt startDate endDate currency status } clientRelation { id createdAt } staffingAgencyRelation { id status } endClient { id name currency market avatar } hasUnactedClientChanges hasUnactedClientTermination viewerCanAcceptContract viewerCanCreatePaymentRequest fees { id currency } markupFee { id currency } checklists { id status } }
@@ -1406,7 +1442,7 @@ func (q *Querier) Hire(ctx context.Context, vars map[string]any) (map[string]any
 	return result, nil
 }
 
-// Hires — Get a list of hires. All parties of the hire can use this field for seeing their hires.
+// Hires — Get a list of hires. All parties of the hire can use this field for seeing their hires. A team member without access to all hires of a company sees only the hires of that company that they own.
 func (q *Querier) Hires(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query Hires($accounts: [ID!], $search: String, $status: [HireActiveStatus!], $orderBy: [HiresOrderByClauseInput!], $recruiterOwnershipIsExpired: Boolean, $companies: [ID!], $endClients: [ID!], $workers: [ID!], $staffingAgencies: [ID!], $recruiters: [ID!], $startDateRange: DateRangeInput, $endDateRange: DateRangeInput, $startsAfter: Date, $endsAfter: Date, $createdAtDateRange: DateRangeInput, $updatedAtDateRange: DateTimeRangeInput, $externalIdentifiers: [String!], $contractStatus: [ContractStatus!], $checklistStatus: [ChecklistStatus!], $contractType: [ContractType!], $engagementType: [EngagementType!], $engagementTypeSetup: [EngagementTypeSetup!], $usesClassification: [ClassificationUsage!], $activeStatus: [HireActiveStatus!], $owners: [ID!], $clientOwners: [ID!], $hasPaymentRequests: Boolean, $missingPaymentRequestDateRange: DateRangeInput, $hasRecruiterAttribution: Boolean, $eligibleForPaymentRequests: Boolean, $jobs: [ID!], $supplierAccounts: [ID!], $customFields: [CustomFieldTypeValueInput!], $first: Int! = 10, $page: Int) {
 	hires(accounts: $accounts, search: $search, status: $status, orderBy: $orderBy, recruiterOwnershipIsExpired: $recruiterOwnershipIsExpired, companies: $companies, endClients: $endClients, workers: $workers, staffingAgencies: $staffingAgencies, recruiters: $recruiters, startDateRange: $startDateRange, endDateRange: $endDateRange, startsAfter: $startsAfter, endsAfter: $endsAfter, createdAtDateRange: $createdAtDateRange, updatedAtDateRange: $updatedAtDateRange, externalIdentifiers: $externalIdentifiers, contractStatus: $contractStatus, checklistStatus: $checklistStatus, contractType: $contractType, engagementType: $engagementType, engagementTypeSetup: $engagementTypeSetup, usesClassification: $usesClassification, activeStatus: $activeStatus, owners: $owners, clientOwners: $clientOwners, hasPaymentRequests: $hasPaymentRequests, missingPaymentRequestDateRange: $missingPaymentRequestDateRange, hasRecruiterAttribution: $hasRecruiterAttribution, eligibleForPaymentRequests: $eligibleForPaymentRequests, jobs: $jobs, supplierAccounts: $supplierAccounts, customFields: $customFields, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } number lastPaymentRequestDate latestContract { id status startDate endDate currency createdAt } activeContract { id status startDate endDate currency createdAt } draftContract { id status startDate endDate currency createdAt } pendingContractChanges hasScheduledChanges hasSignedScheduledChange rateChangeDates requiresPaymentRequestPeriods paymentRequestPeriods { startDate endDate } paymentRequestPeriodsStartDate company { id name currency market avatar } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } title recruiter { id name initials avatar } supplier { __typename id name avatar } viewerIsSupplier contractType engagementType engagementTypeLabel engagementTypeSetup engagementTypeSetupLabel contractTypeShort contractTypeLabel usesClassification wcr { id } classification { id type description status title createdAt updatedAt } classificationResult classificationLabel classificationPdfUrl worker { id name firstName lastName middleName avatar initials currency } conversation { id subject url createdAt } employment { id status startDate endDate createdAt updatedAt } createdAt updatedAt startDate endDate recruiterOwnershipStartDate recruiterFee recruiterOwnershipDays recruiterOwnershipIsExpired recruiterOwnershipDaysLeft currency rate rateType status offeredAt externalIdentifier purchaseOrderNumber compliances { actor name applicable completed completedAt type title description } recruiterManagesWorkers attributionManagesWorkers supplierSignatureWaived referralFeesAllowed canRemoveRecruiter canRemindWorkerForBilling user { id name avatar createdAt updatedAt } activeStatus terminationDate canTerminateContract canCancelContract hasMilestones hasEmployment hasDraftContract hasPendingApproval owners { id } viewerCanManageOwners viewerCanViewCompliance endsWithinDays tenure workerEditableCustomFields { id title slug description createdAt updatedAt } workerInvited sourceHire { id number title createdAt updatedAt startDate endDate currency status } supplierHire { id number title createdAt updatedAt startDate endDate currency status } clientRelation { id createdAt } staffingAgencyRelation { id status } endClient { id name currency market avatar } hasUnactedClientChanges hasUnactedClientTermination viewerCanAcceptContract viewerCanCreatePaymentRequest fees { id currency } markupFee { id currency } checklists { id status } } }
@@ -1610,7 +1646,7 @@ func (q *Querier) Industries(ctx context.Context, vars map[string]any) (map[stri
 // InheritedCustomFields — Get a list of inherited custom fields.
 func (q *Querier) InheritedCustomFields(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query InheritedCustomFields($accounts: [ID!], $approval: Boolean, $appliesTo: [TypeSupportingCustomFieldValues!], $includeArchived: Boolean, $first: Int! = 10, $page: Int) {
-	inheritedCustomFields(accounts: $accounts, approval: $approval, appliesTo: $appliesTo, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt } }
+	inheritedCustomFields(accounts: $accounts, approval: $approval, appliesTo: $appliesTo, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -1623,7 +1659,7 @@ func (q *Querier) InheritedCustomFields(ctx context.Context, vars map[string]any
 // GenerateInviteLink — Generate the company invite link token.
 func (q *Querier) GenerateInviteLink(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation GenerateInviteLink($input: GenerateInviteLinkInput!) {
-	generateInviteLink(input: $input) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	generateInviteLink(input: $input) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -1999,7 +2035,7 @@ func (q *Querier) UpdateJob(ctx context.Context, vars map[string]any) (map[strin
 // LabsFeatures — The Labs features released to a company the signed-in user is a member of. Empty for any other account, when none are released, or when Labs is hidden for the client. This is only for internal use within the Worksome platform.
 func (q *Querier) LabsFeatures(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query LabsFeatures($account: ID!) {
-	labsFeatures(account: $account) { id key title description url enabled editable }
+	labsFeatures(account: $account) { id key title description url icon intelligence enabled editable }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "LabsFeature", vars, &result)
@@ -2017,7 +2053,7 @@ func (q *Querier) LabsFeatures(ctx context.Context, vars map[string]any) (map[st
 // SetLabsFeature — Switch a released Labs feature on or off for a company. Requires the 'edit-account-setup' permission on that company. This is only for internal use within the Worksome platform.
 func (q *Querier) SetLabsFeature(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation SetLabsFeature($input: SetLabsFeatureInput!) {
-	setLabsFeature(input: $input) { id key title description url enabled editable }
+	setLabsFeature(input: $input) { id key title description url icon intelligence enabled editable }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "LabsFeature", vars, &result)
@@ -2295,7 +2331,7 @@ func (q *Querier) UpdateNote(ctx context.Context, vars map[string]any) (map[stri
 // ManageOnboardingDocuments — Manage Onboarding documents.
 func (q *Querier) ManageOnboardingDocuments(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation ManageOnboardingDocuments($input: ManageOnboardingDocumentsInput!) {
-	manageOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	manageOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -2313,7 +2349,7 @@ func (q *Querier) ManageOnboardingDocuments(ctx context.Context, vars map[string
 // ManageRecruiterOnboardingDocuments — Manage staffing agency onboarding documents.
 func (q *Querier) ManageRecruiterOnboardingDocuments(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation ManageRecruiterOnboardingDocuments($input: ManageRecruiterOnboardingDocumentsInput!) {
-	manageRecruiterOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	manageRecruiterOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -2331,7 +2367,7 @@ func (q *Querier) ManageRecruiterOnboardingDocuments(ctx context.Context, vars m
 // RemoveOnboardingDocuments — Remove Onboarding documents.
 func (q *Querier) RemoveOnboardingDocuments(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation RemoveOnboardingDocuments($input: RemoveOnboardingDocumentsInput!) {
-	removeOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	removeOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -2349,7 +2385,7 @@ func (q *Querier) RemoveOnboardingDocuments(ctx context.Context, vars map[string
 // RemoveRecruiterOnboardingDocuments — Remove staffing agency onboarding documents.
 func (q *Querier) RemoveRecruiterOnboardingDocuments(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation RemoveRecruiterOnboardingDocuments($input: RemoveRecruiterOnboardingDocumentsInput!) {
-	removeRecruiterOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
+	removeRecruiterOnboardingDocuments(input: $input) { id name currency market region { id name } avatar profile { id url description } activeHiresCount viewerCanSwitchTo contactInviteUrl personalInviteUrl address { state } owner { id name avatar createdAt updatedAt } primaryBusinessEntity { id type name } hasActiveWebhooks hasMultipleBusinessEntities externalIdentifier recruiterManagesMixedMode referralFeesAllowed }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "Company", vars, &result)
@@ -2506,7 +2542,7 @@ func (q *Querier) UpdatePassword(ctx context.Context, vars map[string]any) (map[
 // PayItems — **Experimental.** Get a list of pay items in the catalogue of the authenticated accounts. Archived pay items are left out unless 'includeArchived' is true.
 func (q *Querier) PayItems(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query PayItems($accounts: [ID!], $includeArchived: Boolean = false, $first: Int! = 10, $page: Int) {
-	payItems(accounts: $accounts, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id account { __typename id name avatar } name role basis unit unitLabel currency status } }
+	payItems(accounts: $accounts, includeArchived: $includeArchived, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id account { __typename id name avatar } name basis unit unitLabel currency relativeTo { id name currency status } status } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PayItem", vars, &result)
@@ -2516,10 +2552,10 @@ func (q *Querier) PayItems(ctx context.Context, vars map[string]any) (map[string
 	return result, nil
 }
 
-// CreatePayItem — **Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its role, basis, unit and currency cannot be changed afterwards: a different one is a new pay item.
+// CreatePayItem — **Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be changed afterwards: a different one is a new pay item.
 func (q *Querier) CreatePayItem(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation CreatePayItem($input: CreatePayItemInput!) {
-	createPayItem(input: $input) { id account { __typename id name avatar } name role basis unit unitLabel currency status }
+	createPayItem(input: $input) { id account { __typename id name avatar } name basis unit unitLabel currency relativeTo { id name currency status } status }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PayItem", vars, &result)
@@ -2534,10 +2570,10 @@ func (q *Querier) CreatePayItem(ctx context.Context, vars map[string]any) (map[s
 	return result, nil
 }
 
-// PaymentRequest — Get a specific payment request.
+// PaymentRequest — Get a specific payment request. A team member without access to all hires of a company sees only the payment requests on hires of that company that they own.
 func (q *Querier) PaymentRequest(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query PaymentRequest($id: ID!) {
-	paymentRequest(id: $id) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } fees { id currency } }
+	paymentRequest(id: $id) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } isAwaitingClientApproval fees { id currency } payItems { id name currency } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PaymentRequest", vars, &result)
@@ -2552,10 +2588,10 @@ func (q *Querier) PaymentRequest(ctx context.Context, vars map[string]any) (map[
 	return result, nil
 }
 
-// PaymentRequests — Get a list of payment requests.
+// PaymentRequests — Get a list of payment requests. A team member without access to all hires of a company sees only the payment requests on hires of that company that they own.
 func (q *Querier) PaymentRequests(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query PaymentRequests($accounts: [ID!], $currencies: [Currency!], $hasPurchaseOrderNumber: Boolean, $hasTimesheet: Boolean, $jobs: [ID!], $hires: [ID!], $hireOwners: [ID!], $clients: [ID!], $clientOwners: [ID!], $search: String, $statuses: [PaymentRequestStatus!], $requestTypes: [PaymentRequestType!], $workerStatuses: [PaymentRequestWorkerStatus!], $workerPayoutStatuses: [PaymentRequestWorkerPayoutStatus!], $isPayrolled: Boolean, $timesheetPeriod: DateRangeInput, $rateTypes: [RateType!], $requestedDateRange: DateRangeInput, $billingStartDateRange: DateRangeInput, $billingEndDateRange: DateRangeInput, $hasExpenses: Boolean, $hasBatch: Boolean, $batchIds: [ID!], $externalIdentifiers: [String!], $orderBy: [PaymentRequestOrderByClauseInput!], $viewerRole: PaymentRequestViewerRole = ANY, $first: Int! = 10, $page: Int) {
-	paymentRequests(accounts: $accounts, currencies: $currencies, hasPurchaseOrderNumber: $hasPurchaseOrderNumber, hasTimesheet: $hasTimesheet, jobs: $jobs, hires: $hires, hireOwners: $hireOwners, clients: $clients, clientOwners: $clientOwners, search: $search, statuses: $statuses, requestTypes: $requestTypes, workerStatuses: $workerStatuses, workerPayoutStatuses: $workerPayoutStatuses, isPayrolled: $isPayrolled, timesheetPeriod: $timesheetPeriod, rateTypes: $rateTypes, requestedDateRange: $requestedDateRange, billingStartDateRange: $billingStartDateRange, billingEndDateRange: $billingEndDateRange, hasExpenses: $hasExpenses, hasBatch: $hasBatch, batchIds: $batchIds, externalIdentifiers: $externalIdentifiers, orderBy: $orderBy, viewerRole: $viewerRole, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } fees { id currency } } }
+	paymentRequests(accounts: $accounts, currencies: $currencies, hasPurchaseOrderNumber: $hasPurchaseOrderNumber, hasTimesheet: $hasTimesheet, jobs: $jobs, hires: $hires, hireOwners: $hireOwners, clients: $clients, clientOwners: $clientOwners, search: $search, statuses: $statuses, requestTypes: $requestTypes, workerStatuses: $workerStatuses, workerPayoutStatuses: $workerPayoutStatuses, isPayrolled: $isPayrolled, timesheetPeriod: $timesheetPeriod, rateTypes: $rateTypes, requestedDateRange: $requestedDateRange, billingStartDateRange: $billingStartDateRange, billingEndDateRange: $billingEndDateRange, hasExpenses: $hasExpenses, hasBatch: $hasBatch, batchIds: $batchIds, externalIdentifiers: $externalIdentifiers, orderBy: $orderBy, viewerRole: $viewerRole, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } isAwaitingClientApproval fees { id currency } payItems { id name currency } } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PaymentRequest", vars, &result)
@@ -2568,7 +2604,7 @@ func (q *Querier) PaymentRequests(ctx context.Context, vars map[string]any) (map
 // CreatePaymentRequest — Create a payment request.
 func (q *Querier) CreatePaymentRequest(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation CreatePaymentRequest($input: CreatePaymentRequestInput!) {
-	createPaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } fees { id currency } }
+	createPaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } isAwaitingClientApproval fees { id currency } payItems { id name currency } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PaymentRequest", vars, &result)
@@ -2586,7 +2622,7 @@ func (q *Querier) CreatePaymentRequest(ctx context.Context, vars map[string]any)
 // DeletePaymentRequest — Delete a payment request.
 func (q *Querier) DeletePaymentRequest(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation DeletePaymentRequest($input: DeletePaymentRequestInput!) {
-	deletePaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } fees { id currency } }
+	deletePaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } isAwaitingClientApproval fees { id currency } payItems { id name currency } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PaymentRequest", vars, &result)
@@ -2604,7 +2640,7 @@ func (q *Querier) DeletePaymentRequest(ctx context.Context, vars map[string]any)
 // UpdatePaymentRequest — Update a payment request.
 func (q *Querier) UpdatePaymentRequest(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation UpdatePaymentRequest($input: UpdatePaymentRequestInput!) {
-	updatePaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } fees { id currency } }
+	updatePaymentRequest(input: $input) { id worker { id name firstName lastName middleName avatar initials currency } recruiter { id name initials avatar } company { id name currency market avatar } number purchaseOrderNumber startDate endDate currency rate rateType rateTypeName ratetypeNameSlash rateQuantity expensesAmount invoice { id number currency createdAt updatedAt } recruiterFeeAmount employmentCostAmount billedAmount billedAmountWithExpenses date manuallyApprovedAt approvedBy { id name avatar createdAt updatedAt } autoApprovedAt rejectedAt prepaidAt issuedAt cancelledAt paidAt payrolledAt dueAt completedAt processedAt hire { id number title createdAt updatedAt startDate endDate currency status } job { id number name description market status currency startDate endDate completed url createdAt updatedAt } message { id url } comments workerStatus workerPayoutStatus status timesheet { id startDate endDate createdAt } externalIdentifier sourcePaymentRequest { id number startDate endDate currency completedAt status } clientPaymentRequest { id number startDate endDate currency completedAt status } isAwaitingClientApproval fees { id currency } payItems { id name currency } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PaymentRequest", vars, &result)
@@ -2622,7 +2658,7 @@ func (q *Querier) UpdatePaymentRequest(ctx context.Context, vars map[string]any)
 // PreviewDocumentCheck — Try document check settings on a sample document before saving them. No check is stored: the sample stays where it was uploaded, and the AI request is logged like any other. Limited to 10 calls a minute per user.
 func (q *Querier) PreviewDocumentCheck(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation PreviewDocumentCheck($input: PreviewDocumentCheckInput!) {
-	previewDocumentCheck(input: $input) { status documentType checks { label } values { label } expiresOn issuedOn concerns }
+	previewDocumentCheck(input: $input) { status documentType checks { label } values { label } expiresOn issuedOn concerns isReadable }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "DocumentCheckPreview", vars, &result)
@@ -2794,6 +2830,24 @@ func (q *Querier) UpdateProject(ctx context.Context, vars map[string]any) (map[s
 	return result, nil
 }
 
+// RecheckDocumentCheck — Read a checked document again with AI, for a reviewer who wants a fresh result. Requires the same permission as 'reviewDocumentCheck'. Refused with the error 'DOCUMENT_CHECK_DECIDED' when the document is already approved or declined for the record, and 'DOCUMENT_CHECK_NOT_AUTOMATIC' when documents are not checked automatically for the company. Limited to 10 calls a minute per user.
+func (q *Querier) RecheckDocumentCheck(ctx context.Context, vars map[string]any) (map[string]any, error) {
+	query := `mutation RecheckDocumentCheck($input: RecheckDocumentCheckInput!) {
+	recheckDocumentCheck(input: $input) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview record { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } approval gateState isExpired isReadable viewerCanRecheck }
+}`
+	var result map[string]any
+	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "DocumentCheck", vars, &result)
+	if err != nil {
+		return nil, client.WrapOperation("recheckDocumentCheck", err)
+	}
+	if data, ok := result["recheckDocumentCheck"]; ok {
+		if m, ok := data.(map[string]any); ok {
+			return m, nil
+		}
+	}
+	return result, nil
+}
+
 // RecruiterCandidate — Get a specific recruiter candidate.
 func (q *Querier) RecruiterCandidate(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query RecruiterCandidate($id: ID!) {
@@ -2928,10 +2982,10 @@ func (q *Querier) ReinviteTrustedContact(ctx context.Context, vars map[string]an
 	return result, nil
 }
 
-// RepricePayItem — **Experimental.** Give a pay item a new price from a date. The previous price is kept, and stays in force until the new one takes effect.
+// RepricePayItem — **Experimental.** Give a pay item a new price or percentage from a date. The previous price is kept, and stays in force until the new one takes effect.
 func (q *Querier) RepricePayItem(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation RepricePayItem($input: RepricePayItemInput!) {
-	repricePayItem(input: $input) { id account { __typename id name avatar } name role basis unit unitLabel currency status }
+	repricePayItem(input: $input) { id account { __typename id name avatar } name basis unit unitLabel currency relativeTo { id name currency status } status }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "PayItem", vars, &result)
@@ -2946,10 +3000,10 @@ func (q *Querier) RepricePayItem(ctx context.Context, vars map[string]any) (map[
 	return result, nil
 }
 
-// ReviewDocumentCheck — Approve or decline a checked document. Requires the 'manage-compliance-tracker' permission at the company that set up the check (for a custom field, the company that owns it). The decision applies to the file on that field wherever it is attached; the returned result is worked out as for 'customFieldDocumentCheck'.
+// ReviewDocumentCheck — Approve or decline a checked document. Requires the 'manage-compliance-tracker' permission at the company that set up the check (for a custom field, the company that owns it). The decision counts for the record named in 'record' only: the same file on another record needs its own decision. The returned result is worked out for that record.
 func (q *Querier) ReviewDocumentCheck(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation ReviewDocumentCheck($input: ReviewDocumentCheckInput!) {
-	reviewDocumentCheck(input: $input) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview }
+	reviewDocumentCheck(input: $input) { id status documentType checks { label } values { label } expiresOn issuedOn concerns decision decisionReason decidedAt decidedByName checkedAt viewerCanReview record { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } approval gateState isExpired isReadable viewerCanRecheck }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "DocumentCheck", vars, &result)
@@ -3039,7 +3093,7 @@ func (q *Querier) SubmitCompliance(ctx context.Context, vars map[string]any) (ma
 	return result, nil
 }
 
-// SubmitJobCandidates — Submit one or more of a supplier's own candidates to a job that is actively shared with that supplier. The supplier must be one of the authenticated user's accounts, and every worker must be one of that supplier's candidates. The job must be active, and not paused or filled. Submitting is additive: only the candidates in the input are created or updated, and unchanged candidates are kept as they are. The supplier's other submissions on the job are not changed; use withdrawJobCandidate to withdraw one. On a re-submission, a candidate's brief, links, files and availableFrom that are left out keep their current values; send an empty value to clear the brief, links or files. Submitting a withdrawn candidate again puts it back in the APPLIED step. A candidate the client marked as not eligible cannot be submitted again. Withdrawn candidates do not count towards the client's submission limit.
+// SubmitJobCandidates — Submit one or more of a supplier's own candidates to a job that is actively shared with that supplier. The supplier must be one of the authenticated user's accounts, and every worker must be one of that supplier's candidates. The job must be active, and not paused or filled. Submitting is additive: only the candidates in the input are created or updated, and unchanged candidates are kept as they are. The supplier's other submissions on the job are not changed; use withdrawJobCandidate to withdraw one. On a re-submission, a candidate's brief, links, files and availableFrom that are left out keep their current values; send an empty value to clear the brief, links or files. Submitting a withdrawn candidate again puts it back in the APPLIED step. A candidate the client marked as not eligible cannot be submitted again. Withdrawn candidates do not count towards the client's submission limit. On an MSP's copy of a client job, a re-submission of a candidate the MSP has presented to the client must keep the candidate's rate, rateType, fee and pay item prices; a change is refused with a validation error. Until the client hires the candidate, the MSP can withdraw the candidate from the client, after which the prices can change.
 func (q *Querier) SubmitJobCandidates(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation SubmitJobCandidates($input: SubmitJobCandidatesInput!) {
 	submitJobCandidates(input: $input) { id job { id number name description market status currency startDate endDate completed url createdAt updatedAt } worker { id name firstName lastName middleName avatar initials currency } bid { id status currency } hire { id number title createdAt updatedAt startDate endDate currency status } jobShare { id createdAt updatedAt } sourcingChannel submissionType contactName contactEmail contactPhone owner { __typename id name avatar } step status statusReason statusComment isPreferred statusSetByUser { id name avatar createdAt updatedAt } stepSetByUser { id name avatar createdAt updatedAt } createdAt createdByUser { id name avatar createdAt updatedAt } updatedAt updatedByUser { id name avatar createdAt updatedAt } viewerCanUpdateStatus viewerCanUpdatePreferred sourceCandidate { id status createdAt updatedAt } presentedCandidate { id status createdAt updatedAt } stageHistory { createdAt } viewerCanWithdrawForwardedCandidate viewerCanWithdraw viewerCanInviteToOnboard workerIsTrustedContact onboardingRequestsHireDetails presentedToClient sourceAgencyName }
@@ -3181,7 +3235,7 @@ func (q *Querier) UpdateSupplierClientLinks(ctx context.Context, vars map[string
 // SupplierSharedCustomFields — Get custom fields shared by a supplier with its client companies. Returns only fields where sharedWithClients is true for the given supplier.
 func (q *Querier) SupplierSharedCustomFields(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `query SupplierSharedCustomFields($supplier: ID!, $appliesTo: [TypeSupportingCustomFieldValues!], $first: Int! = 10, $page: Int) {
-	supplierSharedCustomFields(supplier: $supplier, appliesTo: $appliesTo, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies createdAt updatedAt deletedAt archivedAt } }
+	supplierSharedCustomFields(supplier: $supplier, appliesTo: $appliesTo, first: $first, page: $page) { paginatorInfo { count currentPage hasMorePages lastPage perPage total } data { id user { id name avatar createdAt updatedAt } account { __typename id name avatar } title slug description fieldType appliesTo customFieldOptions { id } visibility customFieldValues { id displayValue appliesTo { __typename ... on Job { id name description market startDate endDate completed url updatedAt } ... on Contract { id startDate endDate } ... on TrustedContact { id } ... on CompanyRecruiter { id } ... on CompanySupplier { id } ... on Expense { id description } ... on Hire { id title updatedAt startDate endDate } } customField { id title slug description createdAt updatedAt } } isUsedInFieldValues rule { id createdAt updatedAt } approval viewerCanUpdate viewerOwnsField apiOnly workerInputAllowed workerInputStage recruiterInputAllowed recruiterInputStage showOnInvoice sharedWithClients sharedWithStaffingAgencies autofillFromCustomField { id title slug description createdAt updatedAt } autofilledByCustomFields { id title slug description createdAt updatedAt } createdAt updatedAt deletedAt archivedAt } }
 }`
 	var result map[string]any
 	err := q.Client.ExecuteFor(ctx, query, FieldSchema, "CustomField", vars, &result)
@@ -3536,7 +3590,7 @@ func (q *Querier) UserGroups(ctx context.Context, vars map[string]any) (map[stri
 	return result, nil
 }
 
-// AttachUsersToUserGroup — Attach one or more users to a group. Only companies can attach users to groups.
+// AttachUsersToUserGroup — Attach one or more users to a group. Requires the 'manage-user-groups' team permission on the company that owns the group.
 func (q *Querier) AttachUsersToUserGroup(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation AttachUsersToUserGroup($input: AttachUsersToUserGroupInput!) {
 	attachUsersToUserGroup(input: $input) { id name description company { id name currency market avatar } status }
@@ -3590,7 +3644,7 @@ func (q *Querier) DeleteUserGroup(ctx context.Context, vars map[string]any) (map
 	return result, nil
 }
 
-// DetachUsersFromUserGroup — Detach one or more user from a group. Only companies can detach users from a group.
+// DetachUsersFromUserGroup — Detach one or more user from a group. Requires the 'manage-user-groups' team permission on the company that owns the group.
 func (q *Querier) DetachUsersFromUserGroup(ctx context.Context, vars map[string]any) (map[string]any, error) {
 	query := `mutation DetachUsersFromUserGroup($input: DetachUsersFromUserGroupInput!) {
 	detachUsersFromUserGroup(input: $input) { id name description company { id name currency market avatar } status }

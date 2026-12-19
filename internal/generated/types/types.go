@@ -118,7 +118,7 @@ type Approval struct {
 	Description *string `json:"description,omitempty"`
 	// The company that owns this approval flow.
 	Company *Company `json:"company"`
-	// The rules that define conditions and approvers for this approval flow. Each rule specifies conditions (e.g. "rate > 100") and a sequence of approver groups. When the trigger fires, the system evaluates rules to determine which approval path applies.
+	// The rules that define conditions and approvers for this approval flow. Each rule specifies conditions (e.g. "rate > 100") and a sequence of approver groups. When the trigger fires, the system evaluates rules to determine which approval path applies. Empty unless the user has the 'manage-approvals' team permission on the owning company.
 	ApprovalRules []*ApprovalRule `json:"approvalRules"`
 	// The date and time that the approval was created.
 	CreatedAt string `json:"createdAt"`
@@ -138,7 +138,7 @@ type ApprovalApprovable struct {
 	ApprovalRule *ApprovalRule `json:"approvalRule"`
 	// The history of actions taken on this request (approvals, rejections, change requests). States are recorded in chronological order as each approver acts.
 	ApprovalStates []*ApprovalState `json:"approvalStates"`
-	// The item that requires approval (e.g. a hire).
+	// The item that requires approval (e.g. a hire). Null when the authenticated user may not read the item, for example a hire that their team role does not read.
 	Approvable *Approvable `json:"approvable,omitempty"`
 	// Whether the authenticated user can take action on this approval request. Returns 'true' when the user is a member of the next approver group in the sequence and the request is still pending their review.
 	ViewerCanAction bool `json:"viewerCanAction"`
@@ -166,9 +166,9 @@ type ApprovalRule struct {
 	Id string `json:"id"`
 	// The approval flow that this rule belongs to.
 	Approval *Approval `json:"approval"`
-	// The custom fields referenced by this rule's conditions. These are the company-configured fields used as variables in the rule's conditions.
+	// The custom fields referenced by this rule's conditions. These are the company-configured fields used as variables in the rule's conditions. Empty unless the user is an approver of the rule or has the 'manage-approvals' team permission on the owning company.
 	Fields []*CustomField `json:"fields"`
-	// The variable conditions that determine when this rule applies. Each condition compares a workflow variable (e.g. hourly rate, budget, or a custom field) against a value using an operator (e.g. greater than, equals). All conditions must be met for the rule to trigger.
+	// The variable conditions that determine when this rule applies. Each condition compares a workflow variable (e.g. hourly rate, budget, or a custom field) against a value using an operator (e.g. greater than, equals). All conditions must be met for the rule to trigger. Empty unless the user is an approver of the rule or has the 'manage-approvals' team permission on the owning company.
 	Rules []*WorkflowVariableRule `json:"rules"`
 	// The user groups assigned to review items that match this rule, in approval order.
 	Approvers []*Approver `json:"approvers"`
@@ -246,8 +246,6 @@ type AssignedPayItem struct {
 	Id string `json:"id"`
 	// The name of the pay item.
 	Name string `json:"name"`
-	// What kind of pay the pay item is.
-	Role PayItemRole `json:"role"`
 	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
 	// The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
@@ -256,6 +254,8 @@ type AssignedPayItem struct {
 	UnitLabel *string `json:"unitLabel,omitempty"`
 	// The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
 	Currency *Currency `json:"currency,omitempty"`
+	// The flat or per-unit pay item whose price on the same contract a percentage pay item applies to. Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+	RelativeTo *AssignedPayItem `json:"relativeTo,omitempty"`
 	// Whether the pay item can be used or has been archived.
 	Status PayItemStatus `json:"status"`
 }
@@ -562,7 +562,7 @@ type Classification struct {
 	CanOverride bool `json:"canOverride"`
 	// Whether the hire has blocking conditions that prevent the classification from continuing
 	HasHireBlockingCondition bool `json:"hasHireBlockingCondition"`
-	// The overall state for approvals on the classification with a given trigger.
+	// The overall state for approvals on the classification with a given trigger. Null when the authenticated user may not read the approval request, as in the 'approvalApprovables' query.
 	CurrentApprovalState *ApprovalState `json:"currentApprovalState,omitempty"`
 	// Whether there is an approval request pending for the classification on the hire
 	HasPendingApproval bool `json:"hasPendingApproval"`
@@ -658,6 +658,10 @@ type Company struct {
 	Avatar *string `json:"avatar,omitempty"`
 	// The profile that the company has.
 	Profile *Profile `json:"profile,omitempty"`
+	// The number of active hires that the company has.
+	ActiveHiresCount *int `json:"activeHiresCount,omitempty"`
+	// Whether the authenticated user can switch to this company, for example from an organisation's division list
+	ViewerCanSwitchTo bool `json:"viewerCanSwitchTo"`
 	// The company full invite url.
 	ContactInviteUrl *string `json:"contactInviteUrl,omitempty"`
 	// The personal invite URL for the authenticated user. This link allows auto-approval to the company's Talent Pool.
@@ -760,7 +764,7 @@ type CompanyRecruiter struct {
 	Fees []*Fee `json:"fees"`
 	// Compliance requirements for this staffing agency as seen by the pivot's company. The viewing company is unambiguous here (it's the pivot's company), so per-company review state never depends on session state. When 'names' is omitted, the curated review-modal subset is returned. Pass explicit names to filter to a specific compliance.
 	Compliances []*Compliance `json:"compliances"`
-	// Notes added to the recruiter releationship by the company.
+	// Notes added to the recruiter releationship by the company. Only notes of the authenticated user's accounts, or written by the user, are listed, so the staffing agency does not see the company's notes.
 	Notes NotePaginator `json:"notes"`
 }
 
@@ -820,9 +824,9 @@ type CompanySupplier struct {
 	PaymentTermMethod *PaymentTermMethod `json:"paymentTermMethod,omitempty"`
 	// The cadence self-billing invoices for this client are batched on: the client's own when the relationship follows the client, otherwise the supplier's. Null when the supplier is not a company and follows nobody.
 	InvoiceBatchingCadence *InvoiceBatchingCadence `json:"invoiceBatchingCadence,omitempty"`
-	// Whether the viewer may link and unlink staffing agencies on this client: the manage-recruiters team permission on the supplier company. Reading the linked agencies needs no permission.
+	// Whether the viewer may link and unlink staffing agencies on this client: the manage-recruiters team permission on the supplier company. Any user of the supplier company reads the linked agencies.
 	ViewerCanManageStaffingAgencies bool `json:"viewerCanManageStaffingAgencies"`
-	// The staffing agencies the supplier has linked to this client.
+	// The staffing agencies the supplier has linked to this client. Always empty for the client company.
 	LinkedStaffingAgencies CompanyRecruiterPaginator `json:"linkedStaffingAgencies"`
 	// Hires the supplier has at this client, in any status. Narrow by status when needed.
 	HiresCount int `json:"hiresCount"`
@@ -1107,8 +1111,12 @@ type Contract struct {
 	ContractDocuments []*ContractDocument `json:"contractDocuments"`
 	// **Experimental.** The pay items selected on this contract, with their prices. Readable by the company on the contract, and by anyone who can read the contract's hire. Anyone else reads an empty list.
 	PayItems []*PayItemAssignment `json:"payItems"`
-	// **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry, with the contract's price: its per-unit pay items in the unit it is logged in, hours on an hourly contract and days on a daily one. Empty for a contract on another rate type. With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries on a date under this contract stays in the list after the contract drops it, without a price. Readable by those who can read payItems. Anyone else reads an empty list.
+	// **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry, with the contract's price: its per-unit pay items in the unit it is logged in, hours on an hourly contract and days on a daily one, and its percentage pay items that apply to the contract's rate. Empty for a contract on another rate type. With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries on a date under this contract stays in the list after the contract drops it, without a price. Readable by those who can read payItems. Anyone else reads an empty list.
 	TimesheetLinePayItems []*TimesheetLinePayItem `json:"timesheetLinePayItems"`
+	// **Experimental.** The pay items a payment request under this contract can charge a quantity of, with the contract's price. A per-unit item in hours, days, weeks or months is listed only when its unit is the contract's rate type, so none on a fixed-price contract. Per-shift, client-named and flat items are listed on any contract, and so are percentage items that have a price. An item with no price, or priced in another currency than the contract, is not listed. A percentage item takes a quantity in its base's unit: the contract's rate type for an item on the contract's rate, or the unit of the pay item it applies to. Each percentage item's quantity is at most its base's quantity on its own. On a fixed-price or monthly contract's rate, or on a flat pay item, a percentage item takes a quantity of 1 only. Readable by those who can read payItems. Anyone else reads an empty list.
+	PaymentRequestPayItems []*PayItemAssignment `json:"paymentRequestPayItems"`
+	// **Experimental.** What each percentage pay item of this contract can be charged at on a payment request with the given quantities, so a form can show the limit the payment request will be held to. Each percentage item's quantity is at most its base's quantity on its own: the 'billableTime' for an item on the contract's rate, and the quantity given for the pay item, or the payable time the timesheet's lines carry of it, for an item on a pay item. An item on a base with no quantity is locked at 1. Readable by those who can read payItems. Anyone else reads an empty list.
+	PaymentRequestPayItemLimits []*PaymentRequestPayItemLimit `json:"paymentRequestPayItemLimits"`
 	// The latest milestone details at the time of creation of the contract.
 	MilestoneDetails MilestoneDetailPaginator `json:"milestoneDetails"`
 }
@@ -1229,7 +1237,7 @@ type CustomField struct {
 	Settings *CustomFieldSettings `json:"settings"`
 	// To which people should the custom field be visible to.
 	Visibility CustomFieldVisibility `json:"visibility"`
-	// The custom field related values which were applied on an entity. Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided.
+	// The custom field related values which were applied on an entity. Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided. Values on hires, jobs and contracts of the viewer's companies that their team role does not read are left out.
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 	// Whether the field has been applied to an entity supporting custom fields.
 	IsUsedInFieldValues bool `json:"isUsedInFieldValues"`
@@ -1259,6 +1267,10 @@ type CustomField struct {
 	SharedWithStaffingAgencies bool `json:"sharedWithStaffingAgencies"`
 	// Whether the user querying the field can edit the field value. Not to be confused with 'viewerCanUpdate' which indicates if the user can edit the field itself, not the field value.
 	ViewerCanManageFieldValues bool `json:"viewerCanManageFieldValues"`
+	// For hire fields, the job field whose value is copied onto each new hire. The copied value is the hire's own from then on. Null unless the viewer can manage the custom fields of the account that owns this field.
+	AutofillFromCustomField *CustomField `json:"autofillFromCustomField,omitempty"`
+	// For job fields, the hire fields that copy their value from this field when a hire is created. Empty unless the viewer can manage the custom fields of the account that owns this field.
+	AutofilledByCustomFields []*CustomField `json:"autofilledByCustomFields"`
 	// The date and time that the field was created.
 	CreatedAt string `json:"createdAt"`
 	// The date and time that the field was updated.
@@ -1385,6 +1397,18 @@ type DocumentCheck struct {
 	CheckedAt string `json:"checkedAt"`
 	// Whether the viewer may approve or decline this document.
 	ViewerCanReview bool `json:"viewerCanReview"`
+	// The record this result was worked out for: a hire, trusted contact, staffing agency or job. Send its 'id' back as 'record' when reviewing or checking again, so the decision is recorded for that record. Null when the file is not saved on a record yet, or when the viewer may not see that record, such as a hire a team member without access to all hires of the company does not own.
+	Record *SupportsCustomFieldValue `json:"record,omitempty"`
+	// Whether the field requires its documents approved before the record can continue.
+	Approval DocumentCheckApproval `json:"approval"`
+	// Where the document stands for this record. Null when the field does not require approval.
+	GateState *DocumentCheckGateState `json:"gateState,omitempty"`
+	// Whether the document's expiry date has passed. An expired document shows as expired even when approved.
+	IsExpired bool `json:"isExpired"`
+	// Whether the AI could read the document. False when it could not be read or was stored without reading, because documents are not checked automatically for the company; a person then decides on it.
+	IsReadable bool `json:"isReadable"`
+	// Whether the viewer may have the document read again with 'recheckDocumentCheck': they may review it, nobody has decided on it for this record, and the company checks documents automatically.
+	ViewerCanRecheck bool `json:"viewerCanRecheck"`
 }
 
 // DocumentCheckItem — One check on a document.
@@ -1415,6 +1439,8 @@ type DocumentCheckPreview struct {
 	IssuedOn *string `json:"issuedOn,omitempty"`
 	// Signs the document may not be genuine.
 	Concerns []string `json:"concerns"`
+	// Whether the AI could read the sample document.
+	IsReadable bool `json:"isReadable"`
 }
 
 // DocumentCheckRule — A rule checked in code against the values read from a document.
@@ -1439,6 +1465,12 @@ type DocumentCheckSettings struct {
 	Values []*DocumentCheckValueDefinition `json:"values"`
 	// An example of a genuine document of this kind, which the AI compares uploads with.
 	ReferenceFile *File `json:"referenceFile,omitempty"`
+	// Whether a document must be approved before the hire or worker it belongs to can continue.
+	Approval DocumentCheckApproval `json:"approval"`
+	// How many days before a document expires the uploader and reviewers are reminded. Zero sends no reminder. Reminders are only sent on fields that require approval.
+	ExpiryReminderDays int `json:"expiryReminderDays"`
+	// The kind of document the settings were started from. Null when they were written from scratch.
+	Template *DocumentCheckTemplate `json:"template,omitempty"`
 }
 
 // DocumentCheckValue — A value read from a document.
@@ -1757,7 +1789,7 @@ type Hire struct {
 	Worker *Worker `json:"worker"`
 	// The conversation in which the hire is happening. If the hire is stuck in an approval flow, there can exist a situation where no conversation exists yet.
 	Conversation *Conversation `json:"conversation,omitempty"`
-	// The employment record for the worker on this hire when they are employed by Worksome or an EoR partner. Note: This employment is not always tied to a specific hire.
+	// The employment record for the worker on this hire when they are employed by Worksome or an EoR partner. Note: This employment is not always tied to a specific hire. Null when the authenticated user may not read the employment, as in the 'employments' query.
 	Employment *Employment `json:"employment,omitempty"`
 	// The date that the hire was created.
 	CreatedAt string `json:"createdAt"`
@@ -1825,7 +1857,7 @@ type Hire struct {
 	HasDraftContract bool `json:"hasDraftContract"`
 	// If the hire triggers approval
 	TriggersApproval *bool `json:"triggersApproval,omitempty"`
-	// The overall state for approvals on the hire with a given trigger.
+	// The overall state for approvals on the hire with a given trigger. Null when the authenticated user may not read the approval request, as in the 'approvalApprovables' query.
 	CurrentApprovalState *ApprovalState `json:"currentApprovalState,omitempty"`
 	// Whether the hire has any pending approval request across all triggers.
 	HasPendingApproval bool `json:"hasPendingApproval"`
@@ -1911,6 +1943,8 @@ type HireInvitation struct {
 	CustomFields []*CustomField `json:"customFields"`
 	// The hire custom fields the worker can still answer; answers lock once their stage has passed.
 	AnswerableCustomFields []*CustomField `json:"answerableCustomFields"`
+	// The required questions of the current stage answered with a document that is still being checked or waits for the company to approve it. The hire waits on these, and the worker has nothing to do meanwhile.
+	CustomFieldsAwaitingApproval []*CustomField `json:"customFieldsAwaitingApproval"`
 	// The answers given so far.
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 }
@@ -2363,6 +2397,10 @@ type LabsFeature struct {
 	Description string `json:"description"`
 	// Where the feature lives in the product, or null when it has no page of its own.
 	Url *string `json:"url,omitempty"`
+	// The name of the WDS icon shown on the feature's card, e.g. 'chart-line'.
+	Icon string `json:"icon"`
+	// Whether the feature runs on Worksome Intelligence.
+	Intelligence bool `json:"intelligence"`
 	// Whether the company has the feature switched on.
 	Enabled bool `json:"enabled"`
 	// Whether the signed-in user may switch the feature for the company (the 'edit-account-setup' permission).
@@ -2700,8 +2738,6 @@ type PayItem struct {
 	Account *Account `json:"account"`
 	// The name of the pay item.
 	Name string `json:"name"`
-	// What kind of pay the pay item is.
-	Role PayItemRole `json:"role"`
 	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
 	// The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
@@ -2710,6 +2746,8 @@ type PayItem struct {
 	UnitLabel *string `json:"unitLabel,omitempty"`
 	// The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
 	Currency *Currency `json:"currency,omitempty"`
+	// The flat or per-unit pay item whose price on the same contract a percentage pay item applies to. Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+	RelativeTo *PayItem `json:"relativeTo,omitempty"`
 	// Whether the pay item can be used or has been archived.
 	Status PayItemStatus `json:"status"`
 	// The price in force today. Absent when no price has taken effect yet.
@@ -2722,11 +2760,11 @@ type PayItemAssignment struct {
 	Id string `json:"id"`
 	// The pay item from the catalogue, without its catalogue price or owning account: the assignment carries its own price.
 	PayItem *AssignedPayItem `json:"payItem"`
-	// The price of a flat or per-unit pay item. Absent when no price was set, and for percentage pay items.
+	// The price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent when no price was set, and for percentage pay items.
 	Amount *float64 `json:"amount,omitempty"`
 	// The price of a percentage pay item. Absent when no price was set, and for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
-	// The currency of the price. Absent for percentage pay items and when no price was set.
+	// The currency of the job, offer or contract the pay item is on. A flat or per-unit price is in this currency. Absent on a job that has no currency.
 	Currency *Currency `json:"currency,omitempty"`
 	// Whether the pay item is offered on a job or selected on a contract.
 	Status PayItemAssignmentStatus `json:"status"`
@@ -2744,7 +2782,7 @@ type PayItemPaginator struct {
 
 // PayItemPrice — **Experimental.** One version of a pay item's price, in force from its effective date until a later version takes effect.
 type PayItemPrice struct {
-	// The price of a flat or per-unit pay item, in the pay item's currency. Absent for percentage pay items.
+	// The price of a flat or per-unit pay item, in the pay item's currency and in major units (such as dollars, not cents). Absent for percentage pay items.
 	Amount *float64 `json:"amount,omitempty"`
 	// The price of a percentage pay item. Absent for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
@@ -2786,7 +2824,7 @@ type PaymentRequest struct {
 	ServiceAmount float64 `json:"serviceAmount"`
 	// The total amount of expenses reported on the payment request.
 	ExpensesAmount float64 `json:"expensesAmount"`
-	// The invoice generated for this payment request.
+	// The invoice generated for this payment request. Null when the authenticated user is not a party to the invoice.
 	Invoice *Invoice `json:"invoice,omitempty"`
 	// The total amount excluding taxes.
 	NetAmount float64 `json:"netAmount"`
@@ -2796,7 +2834,7 @@ type PaymentRequest struct {
 	RecruiterFeeAmount float64 `json:"recruiterFeeAmount"`
 	// The employment cost. The fee for payrolling a Worker. Only the Company can see this.
 	EmploymentCostAmount float64 `json:"employmentCostAmount"`
-	// The total amount excluding fees and expenses.
+	// The total amount excluding fees and expenses, in the payment request's currency and in major units (such as dollars, not cents). It includes the payment request's pay item charges, so it is more than the standard amount sent as 'billableTotal' when the payment request charges pay items.
 	BilledAmount float64 `json:"billedAmount"`
 	// The total amount including fees and expenses.
 	BilledAmountWithExpenses float64 `json:"billedAmountWithExpenses"`
@@ -2850,8 +2888,12 @@ type PaymentRequest struct {
 	SourcePaymentRequest *PaymentRequest `json:"sourcePaymentRequest,omitempty"`
 	// The client-side payment request derived from this source. Only resolved for viewers on the company of this payment request.
 	ClientPaymentRequest *PaymentRequest `json:"clientPaymentRequest,omitempty"`
+	// Whether the client-side payment request derived from this one still waits for the end client to approve, reject or cancel it. The end client's decision then applies to this payment request. Always false for viewers who are not on the company of this payment request.
+	IsAwaitingClientApproval bool `json:"isAwaitingClientApproval"`
 	// The fees associated with this payment request.
 	Fees []*Fee `json:"fees"`
+	// **Experimental.** The pay items charged on this payment request, in the order they were added. Readable by everyone who can read the payment request.
+	PayItems []*PaymentRequestPayItem `json:"payItems"`
 	// The files attached to the payment request. There could potentially be a timesheet stored as a separate file.
 	Files FilePaginator `json:"files"`
 	// The expense reports for the payment request.
@@ -2872,6 +2914,42 @@ type PaymentRequestPaginator struct {
 	PaginatorInfo *PaginatorInfo `json:"paginatorInfo"`
 	// A list of PaymentRequest items.
 	Data []*PaymentRequest `json:"data"`
+}
+
+// PaymentRequestPayItem — **Experimental.** A pay item charged on a payment request, as it was charged. The name, unit and price are copied onto the line when it is saved, so they do not change when the catalogue or the contract does.
+type PaymentRequestPayItem struct {
+	// The ID of the charged pay item line.
+	Id string `json:"id"`
+	// The catalogue pay item that was charged, with the same ID as on the contract's pay items. It is still returned after the pay item was removed from the catalogue.
+	PayItem *AssignedPayItem `json:"payItem"`
+	// The name of the pay item when it was charged.
+	Name string `json:"name"`
+	// How the pay item's price was worked out.
+	Basis PayItemBasis `json:"basis"`
+	// The unit a per-unit pay item was priced in. Absent for flat and percentage pay items.
+	Unit *PayItemUnit `json:"unit,omitempty"`
+	// The name of the unit when the unit is 'OTHER', such as 1,000 words.
+	UnitLabel *string `json:"unitLabel,omitempty"`
+	// The quantity charged, in the pay item's unit.
+	Quantity float64 `json:"quantity"`
+	// The price per unit that the contract paid for the pay item, in major units (such as dollars, not cents). Absent for a percentage pay item.
+	UnitPrice *float64 `json:"unitPrice,omitempty"`
+	// The percentage of a percentage pay item. Absent for flat and per-unit pay items.
+	Percentage *float64 `json:"percentage,omitempty"`
+	// The amount charged for the line: the quantity times the price per unit, in major units (such as dollars, not cents).
+	Amount float64 `json:"amount"`
+	// The currency of the amounts.
+	Currency Currency `json:"currency"`
+}
+
+// PaymentRequestPayItemLimit — **Experimental.** What a percentage pay item can be charged at on a payment request.
+type PaymentRequestPayItemLimit struct {
+	// The percentage pay item.
+	PayItem *PayItem `json:"payItem"`
+	// Whether the pay item is charged at a quantity of 1 and no other quantity, because its base has no quantity: a fixed or monthly rate, or a flat pay item charged on the payment request.
+	IsLocked bool `json:"isLocked"`
+	// The most the pay item can be charged at: its base's quantity, in the pay item's unit. Each percentage item on a base can use the whole of it. 0 for a percentage of a flat pay item the payment request does not charge, because it is charged only together with that pay item. Absent for a locked pay item.
+	RemainingQuantity *float64 `json:"remainingQuantity,omitempty"`
 }
 
 // PaymentRequestPeriod — A span of days that a single payment request may cover on a hire: one period of the hire's payment request period rule, which is one or more ISO 8601 weeks, Monday to Sunday, or a calendar month, or a part of one. A period cut at a contract start or end, a rate change or a billing period boundary has several parts.
@@ -3311,8 +3389,10 @@ type TimesheetImportTemplate struct {
 type TimesheetLinePayItem struct {
 	// The pay item.
 	PayItem *AssignedPayItem `json:"payItem"`
-	// The price the contract pays per unit, in currency. Absent when the contract sets no price or no longer offers the pay item.
+	// The price the contract pays per unit, in currency and in major units (such as dollars, not cents): for a percentage pay item, its percentage of the contract's rate. Absent when the contract sets no price or no longer offers the pay item.
 	Amount *float64 `json:"amount,omitempty"`
+	// The percentage of a percentage pay item. Absent for flat and per-unit pay items, and when the contract no longer offers the pay item.
+	Percentage *float64 `json:"percentage,omitempty"`
 	// The currency of the price. Absent when there is no price.
 	Currency *Currency `json:"currency,omitempty"`
 	// The unit a line with this pay item is logged in.
@@ -3453,7 +3533,7 @@ type TrustedContact struct {
 	CreatedAt string `json:"createdAt"`
 	// The tags for a trusted contact.
 	Tags TagPaginator `json:"tags"`
-	// Notes added to the trusted contact.
+	// Notes added to the trusted contact. Only members of the company that owns the trusted contact see them; anyone else, such as another division of a sharing organisation, gets an empty list.
 	Notes NotePaginator `json:"notes"`
 }
 
@@ -3759,7 +3839,7 @@ type Worker struct {
 	RightToWork *WorkerRightToWork `json:"rightToWork,omitempty"`
 	// The business entities that the worker has.
 	BusinessEntities BusinessEntityPaginator `json:"businessEntities"`
-	// The hires associated with the worker. Draft hires are only included when filtering by 'status: DRAFT'.
+	// The hires associated with the worker. Draft hires are only included when filtering by 'status: DRAFT', and only for viewers who see the hire as its company, staffing agency, supplier or employer-of-record partner. The worker on a draft hire finds it through 'hireInvitations'. As the hire's worker, a viewer does not get its cancelled hires here, or the client's copy of a hire an MSP supplies.
 	Hires HirePaginator `json:"hires"`
 }
 

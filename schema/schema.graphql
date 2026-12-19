@@ -127,7 +127,8 @@ input AcceptBidInput {
   attachments: [ID!]
   """
   **Experimental.** The pay items selected on the contract, each with its price. Leave out a
-  price to take the job's price for the pay item, or else its current price.
+  price to take the job's price for the pay item, or else its current price. A pay item with
+  no price there either is refused.
   
   Only pay items the job can offer are accepted (`Job.offerablePayItems`),
   except percentage pay items, which are not accepted yet.
@@ -277,6 +278,10 @@ enum AiChatContext {
   The context for a dialog.
   """
   DIALOG
+  """
+  The context for a company (global AI terminal).
+  """
+  COMPANY
 }
 """
 The job description context types
@@ -363,6 +368,8 @@ type Approval {
   
   Each rule specifies conditions (e.g. "rate > 100") and a sequence of approver groups.
   When the trigger fires, the system evaluates rules to determine which approval path applies.
+  
+  Empty unless the user has the `manage-approvals` team permission on the owning company.
   """
   approvalRules: [ApprovalRule!]!
   """
@@ -420,6 +427,8 @@ type ApprovalApprovable {
   approvalStates: [ApprovalState!]!
   """
   The item that requires approval (e.g. a hire).
+  
+  Null when the authenticated user may not read the item, for example a hire that their team role does not read.
   """
   approvable: Approvable
   """
@@ -566,6 +575,8 @@ type ApprovalRule {
   The custom fields referenced by this rule's conditions.
   
   These are the company-configured fields used as variables in the rule's conditions.
+  
+  Empty unless the user is an approver of the rule or has the `manage-approvals` team permission on the owning company.
   """
   fields: [CustomField!]!
   """
@@ -574,6 +585,8 @@ type ApprovalRule {
   Each condition compares a workflow variable (e.g. hourly rate, budget, or a custom field)
   against a value using an operator (e.g. greater than, equals). All conditions must be met
   for the rule to trigger.
+  
+  Empty unless the user is an approver of the rule or has the `manage-approvals` team permission on the owning company.
   """
   rules: [WorkflowVariableRule!]!
   """
@@ -812,10 +825,6 @@ type AssignedPayItem {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
   How the pay item's price is worked out.
   """
   basis: PayItemBasis!
@@ -831,6 +840,11 @@ type AssignedPayItem {
   The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
   """
   currency: Currency
+  """
+  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
+  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  """
+  relativeTo: AssignedPayItem
   """
   Whether the pay item can be used or has been archived.
   """
@@ -1947,12 +1961,14 @@ type Classification {
   hasHireBlockingCondition: Boolean!
   """
   The overall state for approvals on the classification with a given trigger.
+  
+  Null when the authenticated user may not read the approval request, as in the `approvalApprovables` query.
   """
   currentApprovalState(
     """
     The approval trigger to check the state for.
     """
-    trigger: ApprovalTrigger
+    trigger: ApprovalTrigger!
   ): ApprovalState
   """
   Whether there is an approval request pending for the classification on the hire
@@ -2341,6 +2357,14 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   """
   profile: Profile
   """
+  The number of active hires that the company has.
+  """
+  activeHiresCount: Int
+  """
+  Whether the authenticated user can switch to this company, for example from an organisation's division list
+  """
+  viewerCanSwitchTo: Boolean!
+  """
   The company full invite url.
   """
   contactInviteUrl: String
@@ -2595,6 +2619,18 @@ enum CompanyOrderByColumn {
   The name of the company.
   """
   COMPANY_NAME
+  """
+  The number of active hires of the company.
+  """
+  ACTIVE_HIRES_COUNT
+  """
+  The number of trusted contacts of the company.
+  """
+  TRUSTED_CONTACTS_COUNT
+  """
+  The number of team members of the company.
+  """
+  TEAM_MEMBERS_COUNT
 }
 """
 A paginated list of Company items.
@@ -2743,6 +2779,8 @@ type CompanyRecruiter {
   ): [Compliance!]!
   """
   Notes added to the recruiter releationship by the company.
+  
+  Only notes of the authenticated user's accounts, or written by the user, are listed, so the staffing agency does not see the company's notes.
   """
   notes(
     """
@@ -2875,11 +2913,11 @@ type CompanySupplier implements Ownable & ClientRelation {
   invoiceBatchingCadence: InvoiceBatchingCadence
   """
   Whether the viewer may link and unlink staffing agencies on this client: the manage-recruiters
-  team permission on the supplier company. Reading the linked agencies needs no permission.
+  team permission on the supplier company. Any user of the supplier company reads the linked agencies.
   """
   viewerCanManageStaffingAgencies: Boolean!
   """
-  The staffing agencies the supplier has linked to this client.
+  The staffing agencies the supplier has linked to this client. Always empty for the client company.
   """
   linkedStaffingAgencies(
     """
@@ -3931,7 +3969,8 @@ type Contract {
   """
   **Experimental.** The pay items a line on a Worksome timesheet under this contract can carry,
   with the contract's price: its per-unit pay items in the unit it is logged in, hours on an
-  hourly contract and days on a daily one. Empty for a contract on another rate type.
+  hourly contract and days on a daily one, and its percentage pay items that apply to the
+  contract's rate. Empty for a contract on another rate type.
   
   With a timesheet of this contract's hire, a pay item that a saved line of the timesheet carries
   on a date under this contract stays in the list after the contract drops it, without a price.
@@ -3945,6 +3984,57 @@ type Contract {
     """
     timesheet: ID
   ): [TimesheetLinePayItem!]!
+  """
+  **Experimental.** The pay items a payment request under this contract can charge a quantity of,
+  with the contract's price. A per-unit item in hours, days, weeks or months is listed only when
+  its unit is the contract's rate type, so none on a fixed-price contract. Per-shift, client-named
+  and flat items are listed on any contract, and so are percentage items that have a price. An item
+  with no price, or priced in another currency than the contract, is not listed.
+  
+  A percentage item takes a quantity in its base's unit: the contract's rate type for an item on the
+  contract's rate, or the unit of the pay item it applies to. Each percentage item's quantity is at
+  most its base's quantity on its own. On a fixed-price or monthly contract's rate, or on
+  a flat pay item, a percentage item takes a quantity of 1 only.
+  
+  Readable by those who can read payItems. Anyone else reads an empty list.
+  """
+  paymentRequestPayItems(
+    """
+    Whether the payment request is linked to a Worksome, imported or Roar timesheet. Such a
+    payment request leaves out the items a timesheet line can carry (see `timesheetLinePayItems`),
+    which are charged from the timesheet's lines. An uploaded file or typed text is not a linked
+    timesheet.
+    """
+    linkedToTimesheet: Boolean! = false
+  ): [PayItemAssignment!]!
+  """
+  **Experimental.** What each percentage pay item of this contract can be charged at on a payment
+  request with the given quantities, so a form can show the limit the payment request will be held to.
+  
+  Each percentage item's quantity is at most its base's quantity on its own: the
+  `billableTime` for an item on the contract's rate, and the quantity given for the pay item, or
+  the payable time the timesheet's lines carry of it, for an item on a pay item. An item on a base
+  with no quantity is locked at 1.
+  
+  Readable by those who can read payItems. Anyone else reads an empty list.
+  """
+  paymentRequestPayItemLimits(
+    """
+    The billable time of the payment request, in the contract's rate type. Absent counts as 0.
+    """
+    billableTime: DecimalTwo
+
+    """
+    A Worksome timesheet of this contract's hire the payment request is linked to. A timesheet of
+    another hire is ignored.
+    """
+    timesheet: ID
+
+    """
+    The quantities entered for the payment request's pay items.
+    """
+    payItems: [PaymentRequestPayItemInput!]! = []
+  ): [PaymentRequestPayItemLimit!]!
   """
   The latest milestone details at the time of creation of the contract.
   """
@@ -5465,6 +5555,12 @@ input CreateCustomFieldInput {
   """
   sharedWithStaffingAgencies: Boolean
   """
+  For hire fields, the job field to copy the value from when a hire is created.
+  Only text, date and yes/no fields can auto-fill, from a job field of the same type.
+  A field the staffing agency completes can only use a job field shared with staffing agencies.
+  """
+  autofillFromCustomField: ID
+  """
   The list of options which will be available for custom field values.
   
   Only applies to some custom field types (e.g. `SINGLE_SELECT`)
@@ -5748,15 +5844,12 @@ input CreatePayItemInput {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
-  How the pay item's price is worked out. Must be `FLAT` or `PER_UNIT`.
+  How the pay item's price is worked out.
   """
   basis: PayItemBasis!
   """
-  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat ones.
+  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
+  and percentage ones.
   """
   unit: PayItemUnit
   """
@@ -5764,13 +5857,25 @@ input CreatePayItemInput {
   """
   unitLabel: String
   """
-  The currency the pay item is priced in.
+  The currency the pay item is priced in. Required for flat and per-unit pay items, and must be absent for
+  percentage ones, which have no currency.
   """
-  currency: Currency!
+  currency: Currency
   """
-  The pay item's starting price, in its currency. Leave out to price it later.
+  The pay item's starting price, in its currency and in major units (such as dollars, not cents). Leave out to
+  price it later. Must be absent for percentage pay items.
   """
   price: DecimalTwo
+  """
+  The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later.
+  Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
+  """
+  The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item
+  applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
+  """
+  relativeTo: ID
   """
   The date the starting price takes effect. Defaults to today, and cannot be in the past.
   """
@@ -5813,11 +5918,12 @@ input CreatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request.
+  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
-  The billable total for the payment request.
+  The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
+  standard amount only. Pay item charge lines are added to the total on top of it.
   """
   billableTotal: Float
   """
@@ -5832,6 +5938,15 @@ input CreatePaymentRequestInput {
   The timesheet to link to the payment request.
   """
   timesheet: ID
+  """
+  **Experimental.** The pay items to charge a quantity of. Pay items that a line of the linked timesheet
+  can carry are charged from the timesheet's lines, so they are refused when a timesheet is linked.
+  A percentage pay item takes a quantity in its base's unit, never a price: each percentage item's
+  quantity is at most its base's quantity on its own, which is `billableTime` for the contract's rate
+  and the linked pay item's quantity otherwise. Several percentage items can cover the same hours.
+  Refused while pay items are not available to you.
+  """
+  payItems: [PaymentRequestPayItemInput!]
 }
 """
 The input used for projects.
@@ -6383,6 +6498,7 @@ type CustomField {
   The custom field related values which were applied on an entity.
   
   Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided.
+  Values on hires, jobs and contracts of the viewer's companies that their team role does not read are left out.
   """
   customFieldValues: [CustomFieldValue!]!
   """
@@ -6453,6 +6569,16 @@ type CustomField {
     """
     account: ID!
   ): Boolean!
+  """
+  For hire fields, the job field whose value is copied onto each new hire. The copied value is the hire's own from then on.
+  Null unless the viewer can manage the custom fields of the account that owns this field.
+  """
+  autofillFromCustomField: CustomField
+  """
+  For job fields, the hire fields that copy their value from this field when a hire is created.
+  Empty unless the viewer can manage the custom fields of the account that owns this field.
+  """
+  autofilledByCustomFields: [CustomField!]!
   """
   The date and time that the field was created.
   """
@@ -6819,6 +6945,10 @@ enum CustomTimesheetRejectionReason {
   The payment request calculated from the timesheet would total zero.
   """
   ZERO_TOTAL_AMOUNT
+  """
+  A timesheet line in the period carries a pay item that the hire’s contract for the period doesn’t include, or prices in a currency other than the payment request’s. The date, when given, is the first day of the period.
+  """
+  PAY_ITEM_NOT_CHARGEABLE
   """
   An unexpected error prevented the timesheet from being processed, or an import row from being written. Nothing was written for that import row’s hire and week.
   """
@@ -7247,6 +7377,52 @@ type DocumentCheck {
   Whether the viewer may approve or decline this document.
   """
   viewerCanReview: Boolean!
+  """
+  The record this result was worked out for: a hire, trusted contact, staffing agency or job. Send its `id`
+  back as `record` when reviewing or checking again, so the decision is recorded for that record. Null when
+  the file is not saved on a record yet, or when the viewer may not see that record, such as a hire a team
+  member without access to all hires of the company does not own.
+  """
+  record: SupportsCustomFieldValue
+  """
+  Whether the field requires its documents approved before the record can continue.
+  """
+  approval: DocumentCheckApproval!
+  """
+  Where the document stands for this record. Null when the field does not require approval.
+  """
+  gateState: DocumentCheckGateState
+  """
+  Whether the document's expiry date has passed. An expired document shows as expired even when approved.
+  """
+  isExpired: Boolean!
+  """
+  Whether the AI could read the document. False when it could not be read or was stored without reading,
+  because documents are not checked automatically for the company; a person then decides on it.
+  """
+  isReadable: Boolean!
+  """
+  Whether the viewer may have the document read again with `recheckDocumentCheck`: they may review it, nobody
+  has decided on it for this record, and the company checks documents automatically.
+  """
+  viewerCanRecheck: Boolean!
+}
+"""
+Whether a checked document must be approved before the record it belongs to can continue.
+"""
+enum DocumentCheckApproval {
+  """
+  The result is shown, and nothing waits for it.
+  """
+  NOT_REQUIRED
+  """
+  A document that passes the AI check is accepted. A reviewer decides on the rest.
+  """
+  AI_OR_REVIEWER
+  """
+  A reviewer approves every document. The AI result is their starting point.
+  """
+  ALWAYS_REVIEWER
 }
 """
 A reviewer’s decision on a checked document. It always overrides the automatic result.
@@ -7258,6 +7434,27 @@ enum DocumentCheckDecision {
   APPROVED
   """
   A reviewer declined the document.
+  """
+  DECLINED
+}
+"""
+Where a document stands for one record, on a field that requires approval before the record continues.
+"""
+enum DocumentCheckGateState {
+  """
+  It passed the AI check, where that is enough, or a reviewer approved it for this record.
+  """
+  ACCEPTED
+  """
+  It is saved, and the check has not come back yet.
+  """
+  CHECKING
+  """
+  It is waiting for a reviewer to approve or decline it for this record.
+  """
+  AWAITING_REVIEW
+  """
+  A reviewer declined it for this record. The uploader must send another document.
   """
   DECLINED
 }
@@ -7331,6 +7528,10 @@ type DocumentCheckPreview {
   Signs the document may not be genuine.
   """
   concerns: [String!]!
+  """
+  Whether the AI could read the sample document.
+  """
+  isReadable: Boolean!
 }
 """
 A rule checked in code against the values read from a document.
@@ -7421,6 +7622,19 @@ type DocumentCheckSettings {
   An example of a genuine document of this kind, which the AI compares uploads with.
   """
   referenceFile: File
+  """
+  Whether a document must be approved before the hire or worker it belongs to can continue.
+  """
+  approval: DocumentCheckApproval!
+  """
+  How many days before a document expires the uploader and reviewers are reminded. Zero sends no reminder.
+  Reminders are only sent on fields that require approval.
+  """
+  expiryReminderDays: Int!
+  """
+  The kind of document the settings were started from. Null when they were written from scratch.
+  """
+  template: DocumentCheckTemplate
 }
 """
 How to check uploaded documents with AI.
@@ -7442,6 +7656,21 @@ input DocumentCheckSettingsInput {
   An uploaded example of a genuine document of this kind (see the `uploadFiles` mutation).
   """
   referenceFile: ID
+  """
+  Whether a document must be approved before the record it belongs to can continue. Allowed only on a
+  company's required field that someone outside the company fills in: a hire field the worker or staffing
+  agency answers, or a trusted contact field the worker sees and answers. Defaults to `NOT_REQUIRED`, and
+  is switched back to `NOT_REQUIRED` when the field is changed so that it no longer qualifies.
+  """
+  approval: DocumentCheckApproval
+  """
+  How many days before a document expires to send a reminder, from 0 (none) to 365. Defaults to 30.
+  """
+  expiryReminderDays: Int
+  """
+  The kind of document the settings were started from. Leave it out when they were written from scratch.
+  """
+  template: DocumentCheckTemplate
 }
 """
 The result of checking an uploaded document with AI and its rules.
@@ -7459,6 +7688,27 @@ enum DocumentCheckStatus {
   At least one check failed. A person still decides; the check never rejects on its own.
   """
   FAILED
+}
+"""
+A kind of document that document check settings can start from.
+"""
+enum DocumentCheckTemplate {
+  """
+  An insurance certificate or policy schedule.
+  """
+  INSURANCE
+  """
+  An extract or certificate from a company register.
+  """
+  COMPANY_REGISTRATION
+  """
+  A utility bill, bank statement or similar showing a home address.
+  """
+  PROOF_OF_ADDRESS
+  """
+  A background check or criminal record certificate.
+  """
+  BACKGROUND_CHECK
 }
 """
 A value read from a document.
@@ -8456,12 +8706,18 @@ input ForwardCandidateInput {
   """
   sourceCandidate: ID!
   """
+  **Experimental.** The source candidate's bid that the markup was set against. When given, the candidate is
+  not presented if the staffing agency has since changed its bid, so the client is never offered prices the
+  markup was not set for.
+  """
+  bid: ID
+  """
   The MSP markup fee to apply on top of the worker rate.
   """
   fee: FeeInput!
   """
   **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is
-  the bid's price plus the markup. A pay item left out takes no markup.
+  the bid's price plus the markup. A pay item left out takes no markup. Must leave out percentage pay items.
   """
   payItemMarkups: [PayItemMarkupInput!]
   """
@@ -8861,6 +9117,8 @@ type Hire implements Ownable {
   The employment record for the worker on this hire when they are employed by Worksome or an EoR partner.
   
   Note: This employment is not always tied to a specific hire.
+  
+  Null when the authenticated user may not read the employment, as in the `employments` query.
   """
   employment: Employment
   """
@@ -9013,16 +9271,18 @@ type Hire implements Ownable {
     """
     The approval trigger to check if the hire will trigger.
     """
-    trigger: ApprovalTrigger
+    trigger: ApprovalTrigger!
   ): Boolean
   """
   The overall state for approvals on the hire with a given trigger.
+  
+  Null when the authenticated user may not read the approval request, as in the `approvalApprovables` query.
   """
   currentApprovalState(
     """
     The approval trigger to check the state for.
     """
-    trigger: ApprovalTrigger
+    trigger: ApprovalTrigger!
   ): ApprovalState
   """
   Whether the hire has any pending approval request across all triggers.
@@ -9365,7 +9625,8 @@ input HireInput {
   hireDescription: String
   """
   **Experimental.** The pay items selected on the contract, each with its price. Leave out a
-  price to take the job's price for the pay item, or else its current price.
+  price to take the job's price for the pay item, or else its current price. A pay item with
+  no price there either is refused.
   
   Requires `job`. Only pay items the job can offer are accepted (`Job.offerablePayItems`),
   except percentage pay items, which are not accepted yet.
@@ -9432,6 +9693,11 @@ type HireInvitation {
   The hire custom fields the worker can still answer; answers lock once their stage has passed.
   """
   answerableCustomFields: [CustomField!]!
+  """
+  The required questions of the current stage answered with a document that is still being checked or
+  waits for the company to approve it. The hire waits on these, and the worker has nothing to do meanwhile.
+  """
+  customFieldsAwaitingApproval: [CustomField!]!
   """
   The answers given so far.
   """
@@ -10936,6 +11202,31 @@ type JobPaginator {
   data: [Job!]!
 }
 """
+**Experimental.** A pay item on a job: one that exists, or a new one to add to the company's catalogue when
+the job is saved. Give exactly one of `payItem` and `newPayItem`.
+"""
+input JobPayItemInput {
+  """
+  The ID of an existing pay item.
+  """
+  payItem: ID
+  """
+  A new pay item, added to the catalogue without a default price when the job is saved. Only accepted
+  when the company whose catalogue it joins allows new pay items from the job and hire forms.
+  """
+  newPayItem: NewJobPayItemInput
+  """
+  The price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not
+  cents). Leave out to offer the pay item without a price. Must be absent for percentage pay items.
+  """
+  price: DecimalTwo
+  """
+  The percentage of a percentage pay item, above 0: 20 is 20%. Leave out to offer the pay item
+  without a percentage. Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
+}
+"""
 The contacts that the job was shared with.
 """
 type JobShare {
@@ -11102,6 +11393,14 @@ type LabsFeature {
   Where the feature lives in the product, or null when it has no page of its own.
   """
   url: String
+  """
+  The name of the WDS icon shown on the feature's card, e.g. `chart-line`.
+  """
+  icon: String!
+  """
+  Whether the feature runs on Worksome Intelligence.
+  """
+  intelligence: Boolean!
   """
   Whether the company has the feature switched on.
   """
@@ -12003,7 +12302,6 @@ type Mutation {
   """
   deleteCustomField(
     """
-    "
     The input for deleting a custom field.
     """
     input: DeleteCustomFieldInput!
@@ -12058,15 +12356,27 @@ type Mutation {
   ): DocumentCheckPreview!
   """
   Approve or decline a checked document. Requires the `manage-compliance-tracker` permission at the
-  company that set up the check (for a custom field, the company that owns it). The decision applies to
-  the file on that field wherever it is attached; the returned result is worked out as for
-  `customFieldDocumentCheck`.
+  company that set up the check (for a custom field, the company that owns it). The decision counts for
+  the record named in `record` only: the same file on another record needs its own decision. The returned
+  result is worked out for that record.
   """
   reviewDocumentCheck(
     """
     The decision.
     """
     input: ReviewDocumentCheckInput!
+  ): DocumentCheck!
+  """
+  Read a checked document again with AI, for a reviewer who wants a fresh result. Requires the same
+  permission as `reviewDocumentCheck`. Refused with the error `DOCUMENT_CHECK_DECIDED` when the document
+  is already approved or declined for the record, and `DOCUMENT_CHECK_NOT_AUTOMATIC` when documents are
+  not checked automatically for the company. Limited to 10 calls a minute per user.
+  """
+  recheckDocumentCheck(
+    """
+    The document check to run again.
+    """
+    input: RecheckDocumentCheckInput!
   ): DocumentCheck!
   """
   Mark an employment as updated.
@@ -12431,6 +12741,10 @@ type Mutation {
   Submitting a withdrawn candidate again puts it back in the APPLIED step. A candidate the
   client marked as not eligible cannot be submitted again. Withdrawn candidates do not count towards the
   client's submission limit.
+  On an MSP's copy of a client job, a re-submission of a candidate the MSP has presented to the client must
+  keep the candidate's rate, rateType, fee and pay item prices; a change is refused with a validation error.
+  Until the client hires the candidate, the MSP can withdraw the candidate from the client, after which the
+  prices can change.
   """
   submitJobCandidates(
     """
@@ -12587,8 +12901,8 @@ type Mutation {
   """
   **Experimental.** Add a pay item to an account's catalogue.
   
-  The pay item starts active. Its role, basis, unit and currency cannot be changed
-  afterwards: a different one is a new pay item.
+  The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be
+  changed afterwards: a different one is a new pay item.
   """
   createPayItem(
     """
@@ -12597,7 +12911,7 @@ type Mutation {
     input: CreatePayItemInput!
   ): PayItem!
   """
-  **Experimental.** Give a pay item a new price from a date.
+  **Experimental.** Give a pay item a new price or percentage from a date.
   
   The previous price is kept, and stays in force until the new one takes effect.
   """
@@ -12645,6 +12959,16 @@ type Mutation {
     """
     input: DeletePaymentRequestInput!
   ): PaymentRequest!
+  """
+  Turn AI-drafted payment requests on or off for a worker. Turning them on is only available to workers the feature
+  is released to; turning them off always works.
+  """
+  updateAiPaymentRequestDrafts(
+    """
+    The worker and the new setting.
+    """
+    input: UpdateAiPaymentRequestDraftsInput!
+  ): Boolean!
   """
   Create a project.
   
@@ -12948,7 +13272,7 @@ type Mutation {
   """
   Attach one or more users to a group.
   
-  Only companies can attach users to groups.
+  Requires the `manage-user-groups` team permission on the company that owns the group.
   """
   attachUsersToUserGroup(
     """
@@ -12959,7 +13283,7 @@ type Mutation {
   """
   Detach one or more user from a group.
   
-  Only companies can detach users from a group.
+  Requires the `manage-user-groups` team permission on the company that owns the group.
   """
   detachUsersFromUserGroup(
     """
@@ -13136,6 +13460,29 @@ type Mutation {
     """
     input: CreateExportInput!
   ): CreateExportResponse
+}
+"""
+**Experimental.** A new pay item to add to the catalogue of the job's company. On an MSP's copy of a client
+job, it goes into the client job's company's catalogue, under that company's setting.
+"""
+input NewJobPayItemInput {
+  """
+  The name of the pay item.
+  """
+  name: String!
+  """
+  How the pay item's price is worked out. A new percentage pay item applies to the contract's rate.
+  """
+  basis: PayItemBasis!
+  """
+  The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
+  and percentage ones.
+  """
+  unit: PayItemUnit
+  """
+  The name of the unit, such as 1,000 words. Required when the unit is `OTHER`, and must be absent otherwise.
+  """
+  unitLabel: String
 }
 """
 SNA certification status for Dutch staffing agencies. Determines G-Account split percentage.
@@ -13675,10 +14022,6 @@ type PayItem {
   """
   name: String!
   """
-  What kind of pay the pay item is.
-  """
-  role: PayItemRole!
-  """
   How the pay item's price is worked out.
   """
   basis: PayItemBasis!
@@ -13694,6 +14037,11 @@ type PayItem {
   The currency a flat or per-unit pay item is priced in. Absent for percentage pay items.
   """
   currency: Currency
+  """
+  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
+  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  """
+  relativeTo: PayItem
   """
   Whether the pay item can be used or has been archived.
   """
@@ -13717,7 +14065,8 @@ type PayItemAssignment {
   """
   payItem: AssignedPayItem!
   """
-  The price of a flat or per-unit pay item. Absent when no price was set, and for percentage pay items.
+  The price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent when no price
+  was set, and for percentage pay items.
   """
   amount: DecimalTwo
   """
@@ -13725,7 +14074,8 @@ type PayItemAssignment {
   """
   percentage: Percentage
   """
-  The currency of the price. Absent for percentage pay items and when no price was set.
+  The currency of the job, offer or contract the pay item is on. A flat or per-unit price is in this currency.
+  Absent on a job that has no currency.
   """
   currency: Currency
   """
@@ -13747,11 +14097,17 @@ input PayItemAssignmentInput {
   """
   payItem: ID!
   """
-  The price, in the job's or contract's currency. On a job, leave out to offer the pay item
-  without a price. On a contract, leave out to take the job's price for it, or else the
-  pay item's current price.
+  The price of a flat or per-unit pay item, in the job's or contract's currency and in major units (such as
+  dollars, not cents). On a job, leave out to offer the pay item without a price. On a contract, leave out to
+  take the job's price for it, or else the pay item's current price. Must be absent for percentage pay items.
   """
   price: DecimalTwo
+  """
+  The percentage of a percentage pay item, above 0: 20 is 20%. On a job, leave out to offer the pay
+  item without a percentage. On a contract, leave out to take the job's percentage for it, or else
+  the pay item's current percentage. Must be absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
 }
 """
 Whether a pay item is offered on a job or selected on a contract.
@@ -13779,7 +14135,7 @@ enum PayItemBasis {
   """
   PER_UNIT
   """
-  A percentage on top of the base pay.
+  A percentage of the contract rate or of another pay item, paid on top.
   """
   PERCENTAGE
 }
@@ -13801,12 +14157,13 @@ enum PayItemMarkupBasis {
 """
 input PayItemMarkupInput {
   """
-  The ID of the pay item, one of the source candidate's bid's pay items.
+  The ID of the pay item, one of the source candidate's bid's flat or per-unit pay items. A percentage pay
+  item takes no markup: the client pays the worker's percentage, so it is refused here.
   """
   payItem: ID!
   """
-  The markup, read by its basis: an amount in the bid's currency, or a fraction of the bid's price
-  (0.125 is 12.5%).
+  The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not
+  cents), or a fraction of the bid's price (0.125 is 12.5%).
   """
   amount: DecimalFour!
   """
@@ -13833,7 +14190,8 @@ until a later version takes effect.
 """
 type PayItemPrice {
   """
-  The price of a flat or per-unit pay item, in the pay item's currency. Absent for percentage pay items.
+  The price of a flat or per-unit pay item, in the pay item's currency and in major units (such as dollars, not
+  cents). Absent for percentage pay items.
   """
   amount: DecimalTwo
   """
@@ -13844,19 +14202,6 @@ type PayItemPrice {
   The date the price takes effect.
   """
   effectiveAt: Date!
-}
-"""
-What kind of pay a pay item is.
-"""
-enum PayItemRole {
-  """
-  Pay for the work itself.
-  """
-  BASE_PAY
-  """
-  Pay on top of the base pay, such as a shift or weekend premium.
-  """
-  PREMIUM
 }
 """
 Whether a pay item can be used or has been archived.
@@ -13977,6 +14322,8 @@ type PaymentRequest {
   expensesAmount: Float!
   """
   The invoice generated for this payment request.
+  
+  Null when the authenticated user is not a party to the invoice.
   """
   invoice: Invoice
   """
@@ -14022,7 +14369,9 @@ type PaymentRequest {
   """
   employmentCostAmount: Float!
   """
-  The total amount excluding fees and expenses.
+  The total amount excluding fees and expenses, in the payment request's currency and in major units (such as
+  dollars, not cents). It includes the payment request's pay item charges, so it is more than the standard
+  amount sent as `billableTotal` when the payment request charges pay items.
   """
   billedAmount: Float!
   """
@@ -14136,9 +14485,21 @@ type PaymentRequest {
   """
   clientPaymentRequest: PaymentRequest
   """
+  Whether the client-side payment request derived from this one still waits for the end
+  client to approve, reject or cancel it. The end client's decision then applies to this
+  payment request. Always false for viewers who are not on the company of this payment request.
+  """
+  isAwaitingClientApproval: Boolean!
+  """
   The fees associated with this payment request.
   """
   fees: [Fee!]!
+  """
+  **Experimental.** The pay items charged on this payment request, in the order they were added.
+  
+  Readable by everyone who can read the payment request.
+  """
+  payItems: [PaymentRequestPayItem!]!
   """
   The files attached to the payment request.
   
@@ -14274,6 +14635,92 @@ type PaymentRequestPaginator {
   A list of PaymentRequest items.
   """
   data: [PaymentRequest!]!
+}
+"""
+**Experimental.** A pay item charged on a payment request, as it was charged. The name, unit and price
+are copied onto the line when it is saved, so they do not change when the catalogue or the contract does.
+"""
+type PaymentRequestPayItem {
+  """
+  The ID of the charged pay item line.
+  """
+  id: ID!
+  """
+  The catalogue pay item that was charged, with the same ID as on the contract's pay items. It is
+  still returned after the pay item was removed from the catalogue.
+  """
+  payItem: AssignedPayItem!
+  """
+  The name of the pay item when it was charged.
+  """
+  name: String!
+  """
+  How the pay item's price was worked out.
+  """
+  basis: PayItemBasis!
+  """
+  The unit a per-unit pay item was priced in. Absent for flat and percentage pay items.
+  """
+  unit: PayItemUnit
+  """
+  The name of the unit when the unit is `OTHER`, such as 1,000 words.
+  """
+  unitLabel: String
+  """
+  The quantity charged, in the pay item's unit.
+  """
+  quantity: DecimalTwo!
+  """
+  The price per unit that the contract paid for the pay item, in major units (such as dollars, not cents). Absent for a percentage pay item.
+  """
+  unitPrice: DecimalTwo
+  """
+  The percentage of a percentage pay item. Absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
+  """
+  The amount charged for the line: the quantity times the price per unit, in major units (such as dollars, not cents).
+  """
+  amount: DecimalTwo!
+  """
+  The currency of the amounts.
+  """
+  currency: Currency!
+}
+"""
+**Experimental.** The quantity of a pay item to charge on a payment request.
+"""
+input PaymentRequestPayItemInput {
+  """
+  The pay item to charge. It must be one that the contract in force on the payment request's start
+  date offers a quantity for, as listed by `Contract.paymentRequestPayItems`.
+  """
+  payItem: ID!
+  """
+  The quantity to charge, in the pay item's unit, up to 99,999.99. A flat pay item is charged once, so
+  its quantity is 1. A quantity of 0 charges nothing for the pay item.
+  """
+  quantity: DecimalTwo!
+}
+"""
+**Experimental.** What a percentage pay item can be charged at on a payment request.
+"""
+type PaymentRequestPayItemLimit {
+  """
+  The percentage pay item.
+  """
+  payItem: PayItem!
+  """
+  Whether the pay item is charged at a quantity of 1 and no other quantity, because its base has no
+  quantity: a fixed or monthly rate, or a flat pay item charged on the payment request.
+  """
+  isLocked: Boolean!
+  """
+  The most the pay item can be charged at: its base's quantity, in the pay item's unit. Each percentage
+  item on a base can use the whole of it. 0 for a percentage of a flat pay item the payment request does
+  not charge, because it is charged only together with that pay item. Absent for a locked pay item.
+  """
+  remainingQuantity: DecimalTwo
 }
 """
 A span of days that a single payment request may cover on a hire: one period
@@ -14531,7 +14978,7 @@ The `Percentage` scalar type represents a percentage.
 """
 scalar Percentage
 """
-**Experimental.** A candidate's price for a pay item of the job, on a submission of candidates.
+**Experimental.** A candidate's price or percentage for a pay item of the job, on a submission of candidates.
 """
 input PitchedPayItemInput {
   """
@@ -14539,9 +14986,15 @@ input PitchedPayItemInput {
   """
   payItem: ID!
   """
-  The candidate's price, in the job's currency.
+  The candidate's price of a flat or per-unit pay item, in the job's currency and in major units (such as
+  dollars, not cents). Required for those, and must be absent for percentage pay items.
   """
-  price: DecimalTwo!
+  price: DecimalTwo
+  """
+  The candidate's percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be
+  absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
 }
 """
 A trial document check.
@@ -14728,6 +15181,9 @@ type Query {
   ): [MarketWithRegions!]!
   """
   Get a specific approval rule by ID.
+  
+  Requires the `manage-approvals` team permission on the owning company or one of its organisations.
+  Returns null without it.
   """
   approvalRule(
     """
@@ -14748,6 +15204,9 @@ type Query {
   ): Approval
   """
   Get a specific approver assignment by ID.
+  
+  Requires the `manage-approvals` team permission on the owning company or one of its organisations.
+  Returns null without it.
   """
   approver(
     """
@@ -14784,6 +15243,8 @@ type Query {
   ): Bid
   """
   Get a specific classification by ID.
+  
+  Only the parties that can see the classification's hire get a result.
   """
   classification(
     """
@@ -14791,6 +15252,15 @@ type Query {
     """
     id: ID!
   ): Classification
+  """
+  Get the distinct list of countries the authenticated user's companies are located in.
+  """
+  companyCountries(
+    """
+    Only include companies that are divisions of these organisations.
+    """
+    organisations: [ID!]
+  ): [String!]!
   """
   Get a specific company.
   """
@@ -14964,6 +15434,8 @@ type Query {
   Get a specific hire.
   
   All parties of the hire can use this field for seeing their hire.
+  
+  A team member without access to all hires of a company sees only the hires of that company that they own.
   """
   hire(
     """
@@ -15091,6 +15563,8 @@ type Query {
   ): Partner
   """
   Get a specific payment request.
+  
+  A team member without access to all hires of a company sees only the payment requests on hires of that company that they own.
   """
   paymentRequest(
     """
@@ -15242,6 +15716,9 @@ type Query {
   ): Workflow
   """
   List all approval rules accessible to the authenticated user.
+  
+  Requires the `manage-approvals` team permission on the owning company or one of its organisations.
+  Rules of companies where the user does not have it are left out, so the list can be empty.
   """
   approvalRules(
     """
@@ -15287,6 +15764,9 @@ type Query {
   ): ApprovalPaginator!
   """
   List approver assignments, optionally filtered by approval rule.
+  
+  Requires the `manage-approvals` team permission on the owning company or one of its organisations.
+  Approvers of companies where the user does not have it are left out, so the list can be empty.
   """
   approvers(
     """
@@ -15462,6 +15942,8 @@ type Query {
   ): BidPaginator!
   """
   Get all classifications for a specific hire.
+  
+  Only the parties that can see the hire get its classifications.
   """
   classifications(
     """
@@ -15502,6 +15984,11 @@ type Query {
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [CompanyOrderByClauseInput!]
+
+    """
+    Supply a list of country codes to filter companies of related countries.
+    """
+    companyCountries: [String!]
 
     """
     Limits number of fetched items.
@@ -16164,6 +16651,8 @@ type Query {
   Get a list of hires.
   
   All parties of the hire can use this field for seeing their hires.
+  
+  A team member without access to all hires of a company sees only the hires of that company that they own.
   """
   hires(
     """
@@ -16879,6 +17368,8 @@ type Query {
   ): PayItemPaginator!
   """
   Get a list of payment requests.
+  
+  A team member without access to all hires of a company sees only the payment requests on hires of that company that they own.
   """
   paymentRequests(
     """
@@ -17806,6 +18297,21 @@ enum RateType {
   UNKNOWN
 }
 """
+The document check to read again.
+"""
+input RecheckDocumentCheckInput {
+  """
+  The document check.
+  """
+  documentCheck: ID!
+  """
+  The `id` of the `record` of the `DocumentCheck` being checked again, so the result comes back for that
+  record. It must be a record the file is saved on. Without it, the first record the file is saved on is
+  used.
+  """
+  record: ID
+}
+"""
 A staffing agency account that sources and manages workers on behalf of companies.
 
 Staffing agencies can be attributed to hires, manage workers during engagements, and earn fees
@@ -18236,9 +18742,15 @@ input RepricePayItemInput {
   """
   payItem: ID!
   """
-  The new price, in the pay item's currency.
+  The new price of a flat or per-unit pay item, in its currency and in major units (such as dollars, not
+  cents). Required for those, and must be absent for percentage pay items.
   """
-  price: DecimalTwo!
+  price: DecimalTwo
+  """
+  The new percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be
+  absent for flat and per-unit pay items.
+  """
+  percentage: Percentage
   """
   The date the new price takes effect. Cannot be in the past.
   """
@@ -18266,9 +18778,14 @@ input ReviewDocumentCheckInput {
   """
   approved: Boolean!
   """
-  Why the document was declined.
+  Why the document was declined. The uploader sees it.
   """
   reason: String
+  """
+  The `id` of the `record` of the `DocumentCheck` being reviewed. The decision counts for that record only.
+  It must be a record the file is saved on. Without it, the first record the file is saved on is used.
+  """
+  record: ID
 }
 """
 Input for recording a company's compliance review of a staffing agency.
@@ -18864,8 +19381,9 @@ input SubmitJobCandidateInput {
   """
   submissionType: CandidateSubmissionType
   """
-  **Experimental.** The candidate's price for each pay item of the job that a submission must
-  price (`Job.pitchPayItems`). Required, with every one of them, when the job has any.
+  **Experimental.** The candidate's price or percentage for each pay item of the job that a submission
+  must price (`Job.pitchPayItems`): a percentage for a percentage pay item, a price for any other.
+  Required, with every one of them, when the job has any.
   """
   payItems: [PitchedPayItemInput!]
 }
@@ -19423,10 +19941,16 @@ type TimesheetLinePayItem {
   """
   payItem: AssignedPayItem!
   """
-  The price the contract pays per unit, in currency. Absent when the contract sets no price or no
+  The price the contract pays per unit, in currency and in major units (such as dollars, not cents): for a
+  percentage pay item, its percentage of the contract's rate. Absent when the contract sets no price or no
   longer offers the pay item.
   """
   amount: DecimalTwo
+  """
+  The percentage of a percentage pay item. Absent for flat and per-unit pay items, and when the
+  contract no longer offers the pay item.
+  """
+  percentage: Percentage
   """
   The currency of the price. Absent when there is no price.
   """
@@ -19855,7 +20379,8 @@ type TrustedContact {
     page: Int
   ): TagPaginator! @deprecated(reason: "Use `skills` instead.")
   """
-  Notes added to the trusted contact.
+  Notes added to the trusted contact. Only members of the company that owns the trusted contact see them; anyone
+  else, such as another division of a sharing organisation, gets an empty list.
   """
   notes(
     """
@@ -20155,6 +20680,19 @@ If a field has URL as its type, it will always be a valid URL.
 """
 scalar URL
 """
+An input for turning AI-drafted payment requests on or off.
+"""
+input UpdateAiPaymentRequestDraftsInput {
+  """
+  The worker whose payment requests are drafted.
+  """
+  worker: ID!
+  """
+  Whether Worksome Intelligence drafts the worker's next payment request.
+  """
+  enabled: Boolean!
+}
+"""
 The updatable fields on an approval flow when updating via the workflow tree.
 """
 input UpdateApprovalDataInput {
@@ -20364,6 +20902,12 @@ input UpdateCustomFieldInput {
   """
   sharedWithStaffingAgencies: Boolean
   """
+  For hire fields, the job field to copy the value from when a hire is created. Send null to turn auto-fill off;
+  leave it out to keep the current job field. Only text, date and yes/no fields can auto-fill, from a job field
+  of the same type. A field the staffing agency completes can only use a job field shared with staffing agencies.
+  """
+  autofillFromCustomField: ID
+  """
   The list of options which will be available for custom field values.
   
   Only applies to some field types (e.g. `SINGLE_SELECT`).
@@ -20496,9 +21040,10 @@ input UpdateJobInput {
   job's saved pay items. Leave out to keep them as they are.
   
   Only pay items the job can offer are accepted (`Job.offerablePayItems`),
-  except percentage pay items, which are not accepted yet.
+  except percentage pay items, which are not accepted yet. An entry can instead add a new pay item
+  to the catalogue (`newPayItem`) when the company whose catalogue the job picks from allows it.
   """
-  payItems: [PayItemAssignmentInput!]
+  payItems: [JobPayItemInput!]
   """
   The project type of the job.
   """
@@ -20729,11 +21274,12 @@ input UpdatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request.
+  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
-  The billable total for the payment request.
+  The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
+  standard amount only. Pay item charge lines are added to the total on top of it.
   """
   billableTotal: Float
   """
@@ -20752,6 +21298,16 @@ input UpdatePaymentRequestInput {
   The purchase order number for the payment request.
   """
   purchaseOrderNumber: String
+  """
+  **Experimental.** The pay items to charge a quantity of. The list replaces the payment request's pay
+  item quantities: a pay item left out of it is removed, and an empty list removes them all. Leave the
+  field out to keep them as they are. Pay items that a line of the linked timesheet can carry are charged
+  from the timesheet's lines, so they are refused when a timesheet is linked. A percentage pay item takes a
+  quantity in its base's unit, never a price, and each percentage item's quantity is at most its base's
+  quantity on its own, so an update that lowers `billableTime` below one of them is refused unless the same
+  call lowers it. Refused while pay items are not available to you.
+  """
+  payItems: [PaymentRequestPayItemInput!]
 }
 """
 An input for updating an existing project.
@@ -22112,7 +22668,10 @@ type Worker implements Account {
     page: Int
   ): BusinessEntityPaginator!
   """
-  The hires associated with the worker. Draft hires are only included when filtering by `status: DRAFT`.
+  The hires associated with the worker. Draft hires are only included when filtering by `status: DRAFT`, and
+  only for viewers who see the hire as its company, staffing agency, supplier or employer-of-record partner.
+  The worker on a draft hire finds it through `hireInvitations`. As the hire's worker, a viewer does not get
+  its cancelled hires here, or the client's copy of a hire an MSP supplies.
   """
   hires(
     """
