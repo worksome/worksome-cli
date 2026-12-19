@@ -36,6 +36,8 @@ const (
 	AiChatContextHire AiChatContext = "HIRE"
 	// AiChatContextDialog — The context for a dialog.
 	AiChatContextDialog AiChatContext = "DIALOG"
+	// AiChatContextCompany — The context for a company (global AI terminal).
+	AiChatContextCompany AiChatContext = "COMPANY"
 )
 
 // ValidAiChatContext returns all valid values for AiChatContext.
@@ -43,6 +45,7 @@ func ValidAiChatContext() []AiChatContext {
 	return []AiChatContext{
 		AiChatContextHire,
 		AiChatContextDialog,
+		AiChatContextCompany,
 	}
 }
 
@@ -685,12 +688,21 @@ type CompanyOrderByColumn string
 const (
 	// CompanyOrderByColumnCompanyName — The name of the company.
 	CompanyOrderByColumnCompanyName CompanyOrderByColumn = "COMPANY_NAME"
+	// CompanyOrderByColumnActiveHiresCount — The number of active hires of the company.
+	CompanyOrderByColumnActiveHiresCount CompanyOrderByColumn = "ACTIVE_HIRES_COUNT"
+	// CompanyOrderByColumnTrustedContactsCount — The number of trusted contacts of the company.
+	CompanyOrderByColumnTrustedContactsCount CompanyOrderByColumn = "TRUSTED_CONTACTS_COUNT"
+	// CompanyOrderByColumnTeamMembersCount — The number of team members of the company.
+	CompanyOrderByColumnTeamMembersCount CompanyOrderByColumn = "TEAM_MEMBERS_COUNT"
 )
 
 // ValidCompanyOrderByColumn returns all valid values for CompanyOrderByColumn.
 func ValidCompanyOrderByColumn() []CompanyOrderByColumn {
 	return []CompanyOrderByColumn{
 		CompanyOrderByColumnCompanyName,
+		CompanyOrderByColumnActiveHiresCount,
+		CompanyOrderByColumnTrustedContactsCount,
+		CompanyOrderByColumnTeamMembersCount,
 	}
 }
 
@@ -2184,6 +2196,8 @@ const (
 	CustomTimesheetRejectionReasonUnsupportedRateType CustomTimesheetRejectionReason = "UNSUPPORTED_RATE_TYPE"
 	// CustomTimesheetRejectionReasonZeroTotalAmount — The payment request calculated from the timesheet would total zero.
 	CustomTimesheetRejectionReasonZeroTotalAmount CustomTimesheetRejectionReason = "ZERO_TOTAL_AMOUNT"
+	// CustomTimesheetRejectionReasonPayItemNotChargeable — A timesheet line in the period carries a pay item that the hire’s contract for the period doesn’t include, or prices in a currency other than the payment request’s. The date, when given, is the first day of the period.
+	CustomTimesheetRejectionReasonPayItemNotChargeable CustomTimesheetRejectionReason = "PAY_ITEM_NOT_CHARGEABLE"
 	// CustomTimesheetRejectionReasonProcessingFailed — An unexpected error prevented the timesheet from being processed, or an import row from being written. Nothing was written for that import row’s hire and week.
 	CustomTimesheetRejectionReasonProcessingFailed CustomTimesheetRejectionReason = "PROCESSING_FAILED"
 	// CustomTimesheetRejectionReasonDuplicateRow — Another row in the same submission has the same hire and reportedDate, or the same hire, externalId and reportedDate. Every copy is rejected.
@@ -2227,6 +2241,7 @@ func ValidCustomTimesheetRejectionReason() []CustomTimesheetRejectionReason {
 		CustomTimesheetRejectionReasonRateChangeCannotBeSplit,
 		CustomTimesheetRejectionReasonUnsupportedRateType,
 		CustomTimesheetRejectionReasonZeroTotalAmount,
+		CustomTimesheetRejectionReasonPayItemNotChargeable,
 		CustomTimesheetRejectionReasonProcessingFailed,
 		CustomTimesheetRejectionReasonDuplicateRow,
 		CustomTimesheetRejectionReasonHoursAlreadyRegistered,
@@ -2266,6 +2281,27 @@ func ValidCustomTimesheetRowStatus() []CustomTimesheetRowStatus {
 	}
 }
 
+// DocumentCheckApproval — Whether a checked document must be approved before the record it belongs to can continue.
+type DocumentCheckApproval string
+
+const (
+	// DocumentCheckApprovalNotRequired — The result is shown, and nothing waits for it.
+	DocumentCheckApprovalNotRequired DocumentCheckApproval = "NOT_REQUIRED"
+	// DocumentCheckApprovalAiOrReviewer — A document that passes the AI check is accepted. A reviewer decides on the rest.
+	DocumentCheckApprovalAiOrReviewer DocumentCheckApproval = "AI_OR_REVIEWER"
+	// DocumentCheckApprovalAlwaysReviewer — A reviewer approves every document. The AI result is their starting point.
+	DocumentCheckApprovalAlwaysReviewer DocumentCheckApproval = "ALWAYS_REVIEWER"
+)
+
+// ValidDocumentCheckApproval returns all valid values for DocumentCheckApproval.
+func ValidDocumentCheckApproval() []DocumentCheckApproval {
+	return []DocumentCheckApproval{
+		DocumentCheckApprovalNotRequired,
+		DocumentCheckApprovalAiOrReviewer,
+		DocumentCheckApprovalAlwaysReviewer,
+	}
+}
+
 // DocumentCheckDecision — A reviewer’s decision on a checked document. It always overrides the automatic result.
 type DocumentCheckDecision string
 
@@ -2281,6 +2317,30 @@ func ValidDocumentCheckDecision() []DocumentCheckDecision {
 	return []DocumentCheckDecision{
 		DocumentCheckDecisionApproved,
 		DocumentCheckDecisionDeclined,
+	}
+}
+
+// DocumentCheckGateState — Where a document stands for one record, on a field that requires approval before the record continues.
+type DocumentCheckGateState string
+
+const (
+	// DocumentCheckGateStateAccepted — It passed the AI check, where that is enough, or a reviewer approved it for this record.
+	DocumentCheckGateStateAccepted DocumentCheckGateState = "ACCEPTED"
+	// DocumentCheckGateStateChecking — It is saved, and the check has not come back yet.
+	DocumentCheckGateStateChecking DocumentCheckGateState = "CHECKING"
+	// DocumentCheckGateStateAwaitingReview — It is waiting for a reviewer to approve or decline it for this record.
+	DocumentCheckGateStateAwaitingReview DocumentCheckGateState = "AWAITING_REVIEW"
+	// DocumentCheckGateStateDeclined — A reviewer declined it for this record. The uploader must send another document.
+	DocumentCheckGateStateDeclined DocumentCheckGateState = "DECLINED"
+)
+
+// ValidDocumentCheckGateState returns all valid values for DocumentCheckGateState.
+func ValidDocumentCheckGateState() []DocumentCheckGateState {
+	return []DocumentCheckGateState{
+		DocumentCheckGateStateAccepted,
+		DocumentCheckGateStateChecking,
+		DocumentCheckGateStateAwaitingReview,
+		DocumentCheckGateStateDeclined,
 	}
 }
 
@@ -2350,6 +2410,30 @@ func ValidDocumentCheckStatus() []DocumentCheckStatus {
 		DocumentCheckStatusPassed,
 		DocumentCheckStatusNeedsReview,
 		DocumentCheckStatusFailed,
+	}
+}
+
+// DocumentCheckTemplate — A kind of document that document check settings can start from.
+type DocumentCheckTemplate string
+
+const (
+	// DocumentCheckTemplateInsurance — An insurance certificate or policy schedule.
+	DocumentCheckTemplateInsurance DocumentCheckTemplate = "INSURANCE"
+	// DocumentCheckTemplateCompanyRegistration — An extract or certificate from a company register.
+	DocumentCheckTemplateCompanyRegistration DocumentCheckTemplate = "COMPANY_REGISTRATION"
+	// DocumentCheckTemplateProofOfAddress — A utility bill, bank statement or similar showing a home address.
+	DocumentCheckTemplateProofOfAddress DocumentCheckTemplate = "PROOF_OF_ADDRESS"
+	// DocumentCheckTemplateBackgroundCheck — A background check or criminal record certificate.
+	DocumentCheckTemplateBackgroundCheck DocumentCheckTemplate = "BACKGROUND_CHECK"
+)
+
+// ValidDocumentCheckTemplate returns all valid values for DocumentCheckTemplate.
+func ValidDocumentCheckTemplate() []DocumentCheckTemplate {
+	return []DocumentCheckTemplate{
+		DocumentCheckTemplateInsurance,
+		DocumentCheckTemplateCompanyRegistration,
+		DocumentCheckTemplateProofOfAddress,
+		DocumentCheckTemplateBackgroundCheck,
 	}
 }
 
@@ -3689,7 +3773,7 @@ const (
 	PayItemBasisFlat PayItemBasis = "FLAT"
 	// PayItemBasisPerUnit — An amount per unit, such as per hour, per shift or per 1,000 words.
 	PayItemBasisPerUnit PayItemBasis = "PER_UNIT"
-	// PayItemBasisPercentage — A percentage on top of the base pay.
+	// PayItemBasisPercentage — A percentage of the contract rate or of another pay item, paid on top.
 	PayItemBasisPercentage PayItemBasis = "PERCENTAGE"
 )
 
@@ -3717,24 +3801,6 @@ func ValidPayItemMarkupBasis() []PayItemMarkupBasis {
 	return []PayItemMarkupBasis{
 		PayItemMarkupBasisAmount,
 		PayItemMarkupBasisPercentage,
-	}
-}
-
-// PayItemRole — What kind of pay a pay item is.
-type PayItemRole string
-
-const (
-	// PayItemRoleBasePay — Pay for the work itself.
-	PayItemRoleBasePay PayItemRole = "BASE_PAY"
-	// PayItemRolePremium — Pay on top of the base pay, such as a shift or weekend premium.
-	PayItemRolePremium PayItemRole = "PREMIUM"
-)
-
-// ValidPayItemRole returns all valid values for PayItemRole.
-func ValidPayItemRole() []PayItemRole {
-	return []PayItemRole{
-		PayItemRoleBasePay,
-		PayItemRolePremium,
 	}
 }
 
