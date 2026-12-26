@@ -1252,6 +1252,24 @@ func ValidContractType() []ContractType {
 	}
 }
 
+// ConversationOrderByColumn — **Experimental.** The columns that the conversations list can be ordered by.
+type ConversationOrderByColumn string
+
+const (
+	// ConversationOrderByColumnCreatedAt — The date and time that the conversation was created.
+	ConversationOrderByColumnCreatedAt ConversationOrderByColumn = "CREATED_AT"
+	// ConversationOrderByColumnLastMessageAt — The date and time of the last message. Conversations without one come last in 'DESC' order.
+	ConversationOrderByColumnLastMessageAt ConversationOrderByColumn = "LAST_MESSAGE_AT"
+)
+
+// ValidConversationOrderByColumn returns all valid values for ConversationOrderByColumn.
+func ValidConversationOrderByColumn() []ConversationOrderByColumn {
+	return []ConversationOrderByColumn{
+		ConversationOrderByColumnCreatedAt,
+		ConversationOrderByColumnLastMessageAt,
+	}
+}
+
 // CountryCode — An ISO 3166-1 alpha-2 country code
 type CountryCode string
 
@@ -2202,6 +2220,8 @@ const (
 	CustomTimesheetRejectionReasonProcessingFailed CustomTimesheetRejectionReason = "PROCESSING_FAILED"
 	// CustomTimesheetRejectionReasonDuplicateRow — Another row in the same submission has the same hire and reportedDate, or the same hire, externalId and reportedDate. Every copy is rejected.
 	CustomTimesheetRejectionReasonDuplicateRow CustomTimesheetRejectionReason = "DUPLICATE_ROW"
+	// CustomTimesheetRejectionReasonExternalIdOnOtherDate — The hire already has hours with the same externalId on another date, so writing the row could bill them twice. The row's 'date' is the other date, and its 'message' says how to move the hours.
+	CustomTimesheetRejectionReasonExternalIdOnOtherDate CustomTimesheetRejectionReason = "EXTERNAL_ID_ON_OTHER_DATE"
 	// CustomTimesheetRejectionReasonHoursAlreadyRegistered — The hire already has hours registered on the reportedDate, and this import only adds hours.
 	CustomTimesheetRejectionReasonHoursAlreadyRegistered CustomTimesheetRejectionReason = "HOURS_ALREADY_REGISTERED"
 	// CustomTimesheetRejectionReasonLivePaymentRequestInWeek — The hire already has a live payment request in the week of the reportedDate, and this import only adds hours.
@@ -2220,7 +2240,7 @@ const (
 	CustomTimesheetRejectionReasonRoarWorkerNotIdentified CustomTimesheetRejectionReason = "ROAR_WORKER_NOT_IDENTIFIED"
 	// CustomTimesheetRejectionReasonRoarMultipleActiveHires — The worker has several active hires on the reportedDate. The row is stored without a hire and is never billed.
 	CustomTimesheetRejectionReasonRoarMultipleActiveHires CustomTimesheetRejectionReason = "ROAR_MULTIPLE_ACTIVE_HIRES"
-	// CustomTimesheetRejectionReasonTimesheetBlocked — The timesheet is, or will be, blocked (WIP corrected, not payroll, already blocked, or already has a payment request), so no new or changed hours on it are billed until someone reviews it.
+	// CustomTimesheetRejectionReasonTimesheetBlocked — The timesheet is, or will be, blocked (by Worksome staff, WIP corrected, not payroll, already blocked, or already has a payment request), so no new or changed hours on it are billed until someone reviews it.
 	CustomTimesheetRejectionReasonTimesheetBlocked CustomTimesheetRejectionReason = "TIMESHEET_BLOCKED"
 	// CustomTimesheetRejectionReasonStillProcessing — An earlier import is still processing the same hire and week. Send the row again once that import has finished.
 	CustomTimesheetRejectionReasonStillProcessing CustomTimesheetRejectionReason = "STILL_PROCESSING"
@@ -2228,6 +2248,8 @@ const (
 	CustomTimesheetRejectionReasonInvalidCustomFieldValue CustomTimesheetRejectionReason = "INVALID_CUSTOM_FIELD_VALUE"
 	// CustomTimesheetRejectionReasonRequiredFieldCannotBeImported — The row's hire requires a timesheet line custom field that an import cannot fill: a multi-select or file-upload field, or a field without a slug, which has no template column. None of the hire's rows can be imported. The row's 'customField' names the field.
 	CustomTimesheetRejectionReasonRequiredFieldCannotBeImported CustomTimesheetRejectionReason = "REQUIRED_FIELD_CANNOT_BE_IMPORTED"
+	// CustomTimesheetRejectionReasonInvalidPayItem — The row's pay item cannot be used: pay items are not switched on, the hire's contract is not hourly or has no pay item of that name that a timesheet line can carry on the reportedDate, several pay items have that name, the row is not payable, or the date's hours do not fit: a date with hours only for pay items that are paid on top of standard pay, or such a pay item with more hours than the hours worked that day.
+	CustomTimesheetRejectionReasonInvalidPayItem CustomTimesheetRejectionReason = "INVALID_PAY_ITEM"
 )
 
 // ValidCustomTimesheetRejectionReason returns all valid values for CustomTimesheetRejectionReason.
@@ -2244,6 +2266,7 @@ func ValidCustomTimesheetRejectionReason() []CustomTimesheetRejectionReason {
 		CustomTimesheetRejectionReasonPayItemNotChargeable,
 		CustomTimesheetRejectionReasonProcessingFailed,
 		CustomTimesheetRejectionReasonDuplicateRow,
+		CustomTimesheetRejectionReasonExternalIdOnOtherDate,
 		CustomTimesheetRejectionReasonHoursAlreadyRegistered,
 		CustomTimesheetRejectionReasonLivePaymentRequestInWeek,
 		CustomTimesheetRejectionReasonOtherRowInWeekRejected,
@@ -2257,6 +2280,7 @@ func ValidCustomTimesheetRejectionReason() []CustomTimesheetRejectionReason {
 		CustomTimesheetRejectionReasonStillProcessing,
 		CustomTimesheetRejectionReasonInvalidCustomFieldValue,
 		CustomTimesheetRejectionReasonRequiredFieldCannotBeImported,
+		CustomTimesheetRejectionReasonInvalidPayItem,
 	}
 }
 
@@ -3574,6 +3598,42 @@ func ValidMarketCode() []MarketCode {
 	}
 }
 
+// MessageType — **Experimental.** What a message in a conversation is about.
+type MessageType string
+
+const (
+	// MessageTypeMessage — A text message.
+	MessageTypeMessage MessageType = "MESSAGE"
+	// MessageTypeFiles — Files shared in the conversation.
+	MessageTypeFiles MessageType = "FILES"
+	// MessageTypeBid — A bid sent in the conversation.
+	MessageTypeBid MessageType = "BID"
+	// MessageTypePaymentRequest — A payment request sent in the conversation.
+	MessageTypePaymentRequest MessageType = "PAYMENT_REQUEST"
+	// MessageTypeConversationStarted — The conversation was started.
+	MessageTypeConversationStarted MessageType = "CONVERSATION_STARTED"
+	// MessageTypeConversationClosed — The conversation was closed.
+	MessageTypeConversationClosed MessageType = "CONVERSATION_CLOSED"
+	// MessageTypeConversationReopened — The conversation was reopened.
+	MessageTypeConversationReopened MessageType = "CONVERSATION_REOPENED"
+	// MessageTypeOther — Any other event, such as an accepted or changed hire. More specific values may be added later.
+	MessageTypeOther MessageType = "OTHER"
+)
+
+// ValidMessageType returns all valid values for MessageType.
+func ValidMessageType() []MessageType {
+	return []MessageType{
+		MessageTypeMessage,
+		MessageTypeFiles,
+		MessageTypeBid,
+		MessageTypePaymentRequest,
+		MessageTypeConversationStarted,
+		MessageTypeConversationClosed,
+		MessageTypeConversationReopened,
+		MessageTypeOther,
+	}
+}
+
 // MilestoneStatus — The status of a deliverable-based milestone, tracking whether payment has been requested and completed.
 type MilestoneStatus string
 
@@ -3773,7 +3833,7 @@ const (
 	PayItemBasisFlat PayItemBasis = "FLAT"
 	// PayItemBasisPerUnit — An amount per unit, such as per hour, per shift or per 1,000 words.
 	PayItemBasisPerUnit PayItemBasis = "PER_UNIT"
-	// PayItemBasisPercentage — A percentage of the contract rate or of another pay item, paid on top.
+	// PayItemBasisPercentage — A percentage of the contract rate or of another pay item.
 	PayItemBasisPercentage PayItemBasis = "PERCENTAGE"
 )
 
@@ -3783,6 +3843,60 @@ func ValidPayItemBasis() []PayItemBasis {
 		PayItemBasisFlat,
 		PayItemBasisPerUnit,
 		PayItemBasisPercentage,
+	}
+}
+
+// PayItemCategory — What kind of pay a pay item is. A label only: it never changes an amount.
+type PayItemCategory string
+
+const (
+	// PayItemCategoryOvertime — Overtime.
+	PayItemCategoryOvertime PayItemCategory = "OVERTIME"
+	// PayItemCategoryIrregularHours — Irregular hours.
+	PayItemCategoryIrregularHours PayItemCategory = "IRREGULAR_HOURS"
+	// PayItemCategoryWeekend — Weekend work.
+	PayItemCategoryWeekend PayItemCategory = "WEEKEND"
+	// PayItemCategoryNight — Night work.
+	PayItemCategoryNight PayItemCategory = "NIGHT"
+	// PayItemCategoryPublicHoliday — Work on a public holiday.
+	PayItemCategoryPublicHoliday PayItemCategory = "PUBLIC_HOLIDAY"
+	// PayItemCategoryShift — Shift work.
+	PayItemCategoryShift PayItemCategory = "SHIFT"
+	// PayItemCategoryStandby — Standby or on-call time.
+	PayItemCategoryStandby PayItemCategory = "STANDBY"
+	// PayItemCategoryAllowance — An allowance, such as travel or dirty work.
+	PayItemCategoryAllowance PayItemCategory = "ALLOWANCE"
+)
+
+// ValidPayItemCategory returns all valid values for PayItemCategory.
+func ValidPayItemCategory() []PayItemCategory {
+	return []PayItemCategory{
+		PayItemCategoryOvertime,
+		PayItemCategoryIrregularHours,
+		PayItemCategoryWeekend,
+		PayItemCategoryNight,
+		PayItemCategoryPublicHoliday,
+		PayItemCategoryShift,
+		PayItemCategoryStandby,
+		PayItemCategoryAllowance,
+	}
+}
+
+// PayItemClientBilling — **Experimental.** What the client pays for a percentage pay item when the worker is supplied through another company.
+type PayItemClientBilling string
+
+const (
+	// PayItemClientBillingPassThrough — The same amount per unit as the worker is paid.
+	PayItemClientBillingPassThrough PayItemClientBilling = "PASS_THROUGH"
+	// PayItemClientBillingMarkup — The pay item's percentage of the client's own rate, or of the client's price of the pay item it is relative to.
+	PayItemClientBillingMarkup PayItemClientBilling = "MARKUP"
+)
+
+// ValidPayItemClientBilling returns all valid values for PayItemClientBilling.
+func ValidPayItemClientBilling() []PayItemClientBilling {
+	return []PayItemClientBilling{
+		PayItemClientBillingPassThrough,
+		PayItemClientBillingMarkup,
 	}
 }
 
@@ -3804,6 +3918,24 @@ func ValidPayItemMarkupBasis() []PayItemMarkupBasis {
 	}
 }
 
+// PayItemPaysAs — What a pay item's price is: the whole pay for its hours or days, or an amount on top.
+type PayItemPaysAs string
+
+const (
+	// PayItemPaysAsFullRate — The price is the whole pay for the pay item's hours or days: 150 on a percentage pay item is 150% of the contract's rate.
+	PayItemPaysAsFullRate PayItemPaysAs = "FULL_RATE"
+	// PayItemPaysAsPremium — The price is an amount on top of normal pay: 20 on a percentage pay item is 20% of the contract's rate, or of the price of the pay item it is relative to, on top.
+	PayItemPaysAsPremium PayItemPaysAs = "PREMIUM"
+)
+
+// ValidPayItemPaysAs returns all valid values for PayItemPaysAs.
+func ValidPayItemPaysAs() []PayItemPaysAs {
+	return []PayItemPaysAs{
+		PayItemPaysAsFullRate,
+		PayItemPaysAsPremium,
+	}
+}
+
 // PayItemStatus — Whether a pay item can be used or has been archived.
 type PayItemStatus string
 
@@ -3822,7 +3954,7 @@ func ValidPayItemStatus() []PayItemStatus {
 	}
 }
 
-// PayItemUnit — The unit a per-unit pay item is priced in.
+// PayItemUnit — The unit a pay item is priced or charged in.
 type PayItemUnit string
 
 const (
@@ -3838,6 +3970,8 @@ const (
 	PayItemUnitMonth PayItemUnit = "MONTH"
 	// PayItemUnitOther — Per a unit the client names, such as 1,000 words, held in the item's unit label.
 	PayItemUnitOther PayItemUnit = "OTHER"
+	// PayItemUnitLumpSum — A lump sum: what the quantity of a charged flat pay item counts, and that of a percentage of a flat pay item or of a fixed price. No pay item is priced per lump sum.
+	PayItemUnitLumpSum PayItemUnit = "LUMP_SUM"
 )
 
 // ValidPayItemUnit returns all valid values for PayItemUnit.
@@ -3849,6 +3983,28 @@ func ValidPayItemUnit() []PayItemUnit {
 		PayItemUnitWeek,
 		PayItemUnitMonth,
 		PayItemUnitOther,
+		PayItemUnitLumpSum,
+	}
+}
+
+// PaymentRequestLineType — **Experimental.** What a line of a payment request pays.
+type PaymentRequestLineType string
+
+const (
+	// PaymentRequestLineTypeStandard — The standard time at the payment request’s rate: the time worked, less the time of lines that pay at their full rate and less overtime.
+	PaymentRequestLineTypeStandard PaymentRequestLineType = "STANDARD"
+	// PaymentRequestLineTypeOvertime — The overtime at one hourly rate and rate multiplier.
+	PaymentRequestLineTypeOvertime PaymentRequestLineType = "OVERTIME"
+	// PaymentRequestLineTypePayItem — A pay item, at its price. A percentage pay item’s price is its percentage of a base amount.
+	PaymentRequestLineTypePayItem PaymentRequestLineType = "PAY_ITEM"
+)
+
+// ValidPaymentRequestLineType returns all valid values for PaymentRequestLineType.
+func ValidPaymentRequestLineType() []PaymentRequestLineType {
+	return []PaymentRequestLineType{
+		PaymentRequestLineTypeStandard,
+		PaymentRequestLineTypeOvertime,
+		PaymentRequestLineTypePayItem,
 	}
 }
 

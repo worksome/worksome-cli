@@ -70,6 +70,7 @@ func RegisterAll(root *cobra.Command) {
 	root.AddCommand(NewJobSharesCmd())
 	root.AddCommand(NewJobsCmd())
 	root.AddCommand(NewLabsFeaturesCmd())
+	root.AddCommand(NewMessageCmd())
 	root.AddCommand(NewMilestonesCmd())
 	root.AddCommand(NewMultiFactorsCmd())
 	root.AddCommand(NewNoteCmd())

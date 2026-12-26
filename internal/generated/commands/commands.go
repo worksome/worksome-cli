@@ -190,7 +190,7 @@ var acceptbidHoistedColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 // NewAcceptBidCmd creates the accept-bid resource command.
@@ -198,7 +198,7 @@ func NewAcceptBidCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "accept-bid",
 		Short:   "Hire a worker for a job by accepting their bid.",
-		Example: "  # Using a JSON input file:\n  worksome accept-bid --input payload.json\n\n  # Using flags:\n  worksome accept-bid --bid \\\"value\\\" --contact-person \\\"value\\\" --billing-contact-person \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"additionalTerms\": \"...\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"bid\": \"<id>\",\n    \"billingContactPerson\": \"<id>\",\n    \"closeOtherConversations\": false,\n    \"closingMessage\": \"...\",\n    \"companyAddress\": \"...\",\n    \"companyCity\": \"...\",\n    \"companyCountry\": \"...\",\n    \"companyName\": \"...\",\n    \"companyZipCode\": \"...\",\n    \"contactPerson\": \"<id>\",\n    \"customInvoiceText\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"jobDescription\": \"...\",\n    \"jobTitle\": \"...\",\n    \"payItems\": [\n      {\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"paymentTermDays\": \"EIGHT\",\n    \"paymentTermMethod\": \"END_OF_MONTH\",\n    \"purchaseOrderNumber\": \"...\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"workplaceAddress\": \"...\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome accept-bid --input payload.json\n\n  # Using flags:\n  worksome accept-bid --bid \\\"value\\\" --contact-person \\\"value\\\" --billing-contact-person \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"additionalTerms\": \"...\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"bid\": \"<id>\",\n    \"billingContactPerson\": \"<id>\",\n    \"closeOtherConversations\": false,\n    \"closingMessage\": \"...\",\n    \"companyAddress\": \"...\",\n    \"companyCity\": \"...\",\n    \"companyCountry\": \"...\",\n    \"companyName\": \"...\",\n    \"companyZipCode\": \"...\",\n    \"contactPerson\": \"<id>\",\n    \"customInvoiceText\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"externalIdentifier\": \"...\",\n    \"jobDescription\": \"...\",\n    \"jobTitle\": \"...\",\n    \"paymentTermDays\": \"EIGHT\",\n    \"paymentTermMethod\": \"END_OF_MONTH\",\n    \"purchaseOrderNumber\": \"...\",\n    \"recruiter\": {\n      \"fee\": 0,\n      \"ownershipDays\": 0,\n      \"ownershipStartDate\": \"2024-01-01\",\n      \"recruiter\": \"<id>\"\n    },\n    \"startDate\": \"2024-01-01\",\n    \"workplaceAddress\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -336,7 +336,7 @@ func NewAcceptBidCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
-	cmd.Flags().String("bid", "", "The ID of the bid which the hire should be based on.")
+	cmd.Flags().String("bid", "", "The ID of the bid which the hire should be based on. The hire is made in the job's currency, so a bid in another currency is refused.")
 	cmd.Flags().String("contact-person", "", "The ID of the person in the company which is responsible for the contact. If not supplied, the currently authenticated user will be used.")
 	cmd.Flags().String("billing-contact-person", "", "The ID of the person in the company which is responsible for the billing. If not supplied, the currently authenticated user will be used.")
 	cmd.Flags().String("start-date", "", "The date that the contract should start. This date is used on the draft contract.")
@@ -2145,9 +2145,9 @@ var archivepayitemHoistedColumns = []output.Column{
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
 	{Header: "Basis", Field: "basis"},
+	{Header: "Pays As", Field: "paysAs"},
+	{Header: "Category", Field: "category"},
 	{Header: "Unit", Field: "unit"},
-	{Header: "Unit Label", Field: "unitLabel"},
-	{Header: "Currency", Field: "currency"},
 }
 
 // NewArchivePayItemCmd creates the archive-pay-item resource command.
@@ -2373,7 +2373,7 @@ var batchactionRunColumns = []output.Column{
 func newBatchActionRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "run",
-		Short:   "Run an action on a batch.",
+		Short:   "Run an action on a batch. Only 'PARTNER_PAYMENT_REQUESTS' batches accept an action. Other batch types are refused with a validation error on 'input.batch'.",
 		Example: "  # Using a JSON input file:\n  worksome batch-action run --input payload.json\n\n  # Using flags:\n  worksome batch-action run --batch \\\"value\\\" --action \\\"value\\\" --delete-if-emptied \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"action\": \"PROCESS\",\n    \"batch\": \"<id>\",\n    \"deleteIfEmptied\": false,\n    \"scope\": {\n      \"excludeIds\": [\n        \"<id>\"\n      ],\n      \"ids\": [\n        \"<id>\"\n      ],\n      \"status\": \"PROCESSING\"\n    }\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -2765,7 +2765,7 @@ var bidsColumns = []output.Column{
 	{Header: "Conversation ID", Field: "conversation.id"},
 	{Header: "Conversation Subject", Field: "conversation.subject"},
 	{Header: "Message ID", Field: "message.id"},
-	{Header: "Message Url", Field: "message.url"},
+	{Header: "Message Type", Field: "message.type"},
 }
 
 // NewBidsCmd creates the bids resource command.
@@ -4543,7 +4543,7 @@ func NewCompaniesCmd() *cobra.Command {
 func newCompaniesGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific company.",
+		Short:   "Get a specific company the authenticated user belongs to (a pending invite counts) or works with. Null for any other company.",
 		Example: "  worksome companies get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -5200,6 +5200,10 @@ func newCompanyRecruitersListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("statuses")
 				vars["statuses"] = v
 			}
+			if cmd.Flags().Changed("can-receive-job-shares") {
+				v, _ := cmd.Flags().GetBool("can-receive-job-shares")
+				vars["canReceiveJobShares"] = v
+			}
 			if cmd.Flags().Changed("tags") {
 				v, _ := cmd.Flags().GetStringSlice("tags")
 				vars["tags"] = v
@@ -5323,6 +5327,7 @@ func newCompanyRecruitersListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("accounts", nil, "Supply which accounts to see recruiters for. If no accounts are supplied then all authenticated accounts will be used.")
 	cmd.Flags().String("search", "", "Supply an input string which will be used to search through.")
 	cmd.Flags().StringSlice("statuses", nil, "Supply a list of statuses to filter recruiters by. [ACTIVE, INVITED]")
+	cmd.Flags().Bool("can-receive-job-shares", false, "**Experimental.** Only show staffing agencies that jobs can be shared with when 'true', or only those that jobs cannot be shared with when 'false'. Only active and invited staffing agencies can receive jobs.")
 	cmd.Flags().StringSlice("tags", nil, "Supply a list of tags to filter recruiters by.")
 	cmd.Flags().StringSlice("markets", nil, "Supply a list of markets to filter recruiters by.")
 	cmd.Flags().String("recruiter-regions", "", "Filter recruiters by market and optionally narrow by specific regions. (JSON for MarketRegionInput, e.g. {\"markets\":[\"...\"],\"regionIds\":[0]})")
@@ -5892,6 +5897,7 @@ func NewCompanySuppliersCmd() *cobra.Command {
 
 	cmd.AddCommand(newCompanySuppliersGetCmd())
 	cmd.AddCommand(newCompanySuppliersListCmd())
+	cmd.AddCommand(newCompanySuppliersUpdateCmd())
 
 	return cmd
 }
@@ -6085,6 +6091,111 @@ func companysuppliersFetchAll(cmd *cobra.Command, q *queries.Querier, vars map[s
 	return printResult(cmd, allData, companysuppliersColumns)
 }
 
+var companysuppliersUpdateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Company ID", Field: "company.id"},
+	{Header: "Company Name", Field: "company.name"},
+	{Header: "Client ID", Field: "client.id"},
+	{Header: "Client Name", Field: "client.name"},
+	{Header: "Supplier ID", Field: "supplier.id"},
+	{Header: "Supplier Name", Field: "supplier.name"},
+	{Header: "Owners ID", Field: "owners.id"},
+}
+
+func newCompanySuppliersUpdateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "update",
+		Short:   "**Experimental.** Set the finance rules of a client relationship: which of the client's own payment and invoicing settings the supplier's hires for that client follow, and who is emailed the client's invoices. Only the account owner or an admin on the supplier company can do this. Payment requests that are approved but not invoiced yet move to the new invoice cadence; existing hires keep their payment terms. Refused with 'REQUESTS_AWAIT_BATCH_INVOICE' when payment requests are waiting for a batch invoice and the new cadence does not batch, because no invoice run would pick them up.",
+		Example: "  # Using a JSON input file:\n  worksome company-suppliers update --input payload.json\n\n  # Using flags:\n  worksome company-suppliers update --id \\\"value\\\" --payment-terms-follows-client \\\"value\\\" --invoice-batching-cadence-follows-client \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"autoApprovalFollowsClient\": false,\n    \"id\": \"<id>\",\n    \"invoiceBatchingCadenceFollowsClient\": false,\n    \"invoiceDelivery\": \"MSP\",\n    \"paymentRequestPeriodFollowsClient\": false,\n    \"paymentTermsFollowsClient\": false\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			if cmd.Flags().Changed("payment-terms-follows-client") {
+				v, _ := cmd.Flags().GetBool("payment-terms-follows-client")
+				inputObj["paymentTermsFollowsClient"] = v
+			}
+			if cmd.Flags().Changed("invoice-batching-cadence-follows-client") {
+				v, _ := cmd.Flags().GetBool("invoice-batching-cadence-follows-client")
+				inputObj["invoiceBatchingCadenceFollowsClient"] = v
+			}
+			if cmd.Flags().Changed("auto-approval-follows-client") {
+				v, _ := cmd.Flags().GetBool("auto-approval-follows-client")
+				inputObj["autoApprovalFollowsClient"] = v
+			}
+			if cmd.Flags().Changed("payment-request-period-follows-client") {
+				v, _ := cmd.Flags().GetBool("payment-request-period-follows-client")
+				inputObj["paymentRequestPeriodFollowsClient"] = v
+			}
+			if cmd.Flags().Changed("invoice-delivery") {
+				v, _ := cmd.Flags().GetString("invoice-delivery")
+				inputObj["invoiceDelivery"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}, {"paymentTermsFollowsClient", "payment-terms-follows-client"}, {"invoiceBatchingCadenceFollowsClient", "invoice-batching-cadence-follows-client"}, {"autoApprovalFollowsClient", "auto-approval-follows-client"}, {"paymentRequestPeriodFollowsClient", "payment-request-period-follows-client"}, {"invoiceDelivery", "invoice-delivery"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "UpdateCompanySupplier", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.UpdateCompanySupplier(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, companysuppliersUpdateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The client relationship to change.")
+	cmd.Flags().Bool("payment-terms-follows-client", false, "Whether new supplier hires for this client copy the client's payment terms.")
+	cmd.Flags().Bool("invoice-batching-cadence-follows-client", false, "Whether the supplier's self-billing invoices for this client are batched on the client's cadence. Refused when the supplier invoices work in completed periods, unless it is already on.")
+	cmd.Flags().Bool("auto-approval-follows-client", false, "Whether the supplier's automatic approval before batch invoicing approves this client's payment requests only when the client approves automatically too.")
+	cmd.Flags().Bool("payment-request-period-follows-client", false, "Whether payment requests on supplier hires for this client follow the client's payment request period rule instead of the supplier's.")
+	cmd.Flags().String("invoice-delivery", "", "Who is emailed the client's invoices. 'CLIENT' and 'BOTH' are refused while the client has no accounting email. [MSP, CLIENT, BOTH]")
+	cmd.RegisterFlagCompletionFunc("invoice-delivery", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return []string{"MSP", "CLIENT", "BOTH"}, cobra.ShellCompDirectiveNoFileComp
+	})
+	return cmd
+}
+
 var complianceColumns = []output.Column{
 	{Header: "Actor", Field: "actor"},
 	{Header: "Name", Field: "name"},
@@ -6107,18 +6218,22 @@ func NewComplianceCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(newComplianceGetCmd())
+	cmd.AddCommand(newComplianceListCmd())
 
 	return cmd
 }
 
-func newComplianceGetCmd() *cobra.Command {
+func newComplianceListCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "get <id>",
+		Use:     "list",
 		Short:   "Get compliance requirements for a specific hire. Returns all compliance requirements that apply to the given hire, or only the specified compliances if the names argument is provided.",
-		Example: "  worksome compliance get <id>",
-		Args:    cobra.ExactArgs(1),
+		Example: "  worksome compliance list -n 20\n  worksome compliance list --all\n  worksome compliance list --watch\n  worksome compliance list --watch --watch-interval 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Apply --filter shorthand before reading individual flags
+			if err := output.ApplyFilterFlag(cmd); err != nil {
+				return err
+			}
+
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
 				if outputFlag != "json" && outputFlag != "table" {
@@ -6127,17 +6242,52 @@ func newComplianceGetCmd() *cobra.Command {
 			}
 
 			vars := make(map[string]any)
-			vars["id"] = args[0]
+			first, _ := cmd.Flags().GetInt("first")
+			if first <= 0 {
+				return fmt.Errorf("--first must be a positive integer")
+			}
+			vars["first"] = first
+			if cmd.Flags().Changed("page") {
+				page, _ := cmd.Flags().GetInt("page")
+				vars["page"] = page
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				vars["id"] = v
+			}
 			if cmd.Flags().Changed("names") {
 				v, _ := cmd.Flags().GetStringSlice("names")
 				vars["names"] = v
+			}
+			if cmd.Flags().Changed("applicable") {
+				v, _ := cmd.Flags().GetBool("applicable")
+				vars["applicable"] = v
+			}
+			if cmd.Flags().Changed("completed") {
+				v, _ := cmd.Flags().GetBool("completed")
+				vars["completed"] = v
 			}
 			if cmd.Flags().Changed("cached") {
 				v, _ := cmd.Flags().GetBool("cached")
 				vars["cached"] = v
 			}
 
+			// Validate flags
+			fetchAll, _ := cmd.Flags().GetBool("all")
+			if fetchAll && cmd.Flags().Changed("page") {
+				return fmt.Errorf("--all and --page cannot be used together")
+			}
+
+			watchFlag, _ := cmd.Flags().GetBool("watch")
+			intervalFlag, _ := cmd.Flags().GetInt("watch-interval")
+			if intervalFlag <= 0 {
+				intervalFlag = 5
+			}
+
 			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun && watchFlag {
+				return fmt.Errorf("--watch and --dry-run cannot be used together")
+			}
 			if dryRun {
 				return printDryRun(cmd, "query", "Compliance", vars)
 			}
@@ -6147,17 +6297,97 @@ func newComplianceGetCmd() *cobra.Command {
 				return err
 			}
 
-			result, err := q.Compliance(context.Background(), vars)
-			if err != nil {
-				return err
+			// fetchAndPrint executes the query and prints the result once.
+			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
+				if fetchAll {
+					return complianceFetchAll(cmd, q, vars)
+				}
+
+				result, err := q.Compliance(context.Background(), vars)
+				if err != nil {
+					return err
+				}
+				if paginator, ok := result["compliance"].(map[string]any); ok {
+					printPageInfo(paginator)
+				}
+				// Extract data array from paginator response for table output
+				if paginator, ok := result["compliance"].(map[string]any); ok {
+					if data, ok := paginator["data"].([]any); ok {
+						return printResult(cmd, data, complianceColumns)
+					}
+				}
+				return printResult(cmd, result, nil)
 			}
-			return printResult(cmd, result, complianceColumns)
+
+			if !watchFlag {
+				return fetchAndPrint()
+			}
+
+			// Watch loop: clear screen, print header, fetch and print, sleep, repeat.
+			for {
+				fmt.Fprint(os.Stderr, "\033[2J\033[H")
+				fmt.Fprintf(os.Stderr, "Every %ds — %s\n\n", intervalFlag, time.Now().Format("15:04:05"))
+
+				if err := fetchAndPrint(); err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				}
+
+				time.Sleep(time.Duration(intervalFlag) * time.Second)
+			}
 		},
 	}
+	cmd.Flags().IntP("first", "n", 10, "Number of items to fetch per page")
+	cmd.Flags().Int("page", 1, "Page number")
+	cmd.Flags().Bool("all", false, "Fetch all pages")
+	cmd.Flags().Bool("watch", false, "Poll and refresh output periodically")
+	cmd.Flags().Int("watch-interval", 5, "Interval in seconds between refreshes (used with --watch)")
+	cmd.Flags().String("id", "", "The ID of the hire to get compliance requirements for")
 	cmd.Flags().StringSlice("names", nil, "Optional compliance names to filter for specific compliances [ADDRESS, BANK_ACCOUNT, BACKGROUND_CHECKS, COMMON_BUSINESS_ENTITY, COMPANY_COMMON_BUSINESS_ENTITY, ... and 89 more]")
+	cmd.Flags().Bool("applicable", false, "**Experimental.** Only compliances that apply to the subject ('true') or that do not ('false').")
+	cmd.Flags().Bool("completed", false, "**Experimental.** Only compliances that are completed ('true') or that are not ('false'). A compliance that does not apply is usually not completed either, so combine it with 'applicable: true'.")
 	cmd.Flags().Bool("cached", false, "Read strategy for 'applicable' / 'completed'. Defaults to live computation. Pass 'true' to read the persisted compliance status row (falling back to live when no row exists yet). Intended for verification dashboards during the persisted-status rollout; the default will remain live until the persisted rows are proven correct in production.")
+	_ = cmd.MarkFlagRequired("id")
 
 	return cmd
+}
+
+func complianceFetchAll(cmd *cobra.Command, q *queries.Querier, vars map[string]any) error {
+	const maxPages = 1000
+	vars["first"] = 100 // Use large page size for --all
+	var allData []any
+	page := 1
+	for {
+		fmt.Fprintf(os.Stderr, "\rFetching page %d...", page)
+		vars["page"] = page
+		result, err := q.Compliance(context.Background(), vars)
+		if err != nil {
+			return fmt.Errorf("page %d: %w", page, err)
+		}
+		// Extract data array from paginator response
+		if paginator, ok := result["compliance"].(map[string]any); ok {
+			if data, ok := paginator["data"].([]any); ok {
+				allData = append(allData, data...)
+			}
+			if info, ok := paginator["paginatorInfo"].(map[string]any); ok {
+				if hasMore, ok := info["hasMorePages"].(bool); ok && !hasMore {
+					break
+				}
+			} else {
+				break
+			}
+		} else {
+			// Not a paginator response, return single result
+			return printResult(cmd, result, nil)
+		}
+		page++
+		if page > maxPages {
+			return fmt.Errorf("reached maximum page limit (%d); use --first and --page for manual pagination", maxPages)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "\r%-60s\n", fmt.Sprintf("Fetched %d items across %d pages.", len(allData), page))
+	return printResult(cmd, allData, complianceColumns)
 }
 
 var compliancereviewchangesColumns = []output.Column{
@@ -6455,9 +6685,9 @@ var conversationsColumns = []output.Column{
 	{Header: "Job ID", Field: "job.id"},
 	{Header: "Job Number", Field: "job.number"},
 	{Header: "Latest Message ID", Field: "latestMessage.id"},
-	{Header: "Latest Message Url", Field: "latestMessage.url"},
+	{Header: "Latest Message Type", Field: "latestMessage.type"},
+	{Header: "Last Message At", Field: "lastMessageAt"},
 	{Header: "Url", Field: "url"},
-	{Header: "Viewer Can Access", Field: "viewerCanAccess"},
 }
 
 // NewConversationsCmd creates the conversations resource command.
@@ -6555,6 +6785,18 @@ func newConversationsListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("client-owners")
 				vars["clientOwners"] = v
 			}
+			if cmd.Flags().Changed("is-unread") {
+				v, _ := cmd.Flags().GetBool("is-unread")
+				vars["isUnread"] = v
+			}
+			if cmd.Flags().Changed("order-by") {
+				raw, _ := cmd.Flags().GetString("order-by")
+				v, err := jsonArg("order-by", "[ConversationOrderByClauseInput!]", raw)
+				if err != nil {
+					return err
+				}
+				vars["orderBy"] = v
+			}
 
 			// Validate flags
 			fetchAll, _ := cmd.Flags().GetBool("all")
@@ -6630,6 +6872,8 @@ func newConversationsListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("accounts", nil, "Supply which accounts to see conversations for. If no accounts are supplied then all authenticated accounts will be used. If multiple accounts are used only conversations for those accounts will be shown.")
 	cmd.Flags().Bool("is-open", false, "If the conversation is open or closed. If not supplied show all conversations.")
 	cmd.Flags().StringSlice("client-owners", nil, "Only show conversations for clients owned by any of the given users, or on jobs those users own.")
+	cmd.Flags().Bool("is-unread", false, "**Experimental.** If the conversation is unread by the authenticated user. If not supplied show all conversations.")
+	cmd.Flags().String("order-by", "", "**Experimental.** Order the conversations by the specified field and direction. (JSON for [ConversationOrderByClauseInput!], e.g. [{\"field\":\"CREATED_AT\",\"order\":\"ASC\"}]; field: CREATED_AT | LAST_MESSAGE_AT; order: ASC | DESC)")
 
 	return cmd
 }
@@ -7622,8 +7866,8 @@ var emailChangeColumns = []output.Column{
 func newEmailChangeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "change",
-		Short:   "Change the email of the currently authenticated user.",
-		Example: "  # Using a JSON input file:\n  worksome email change --input payload.json\n\n  # Using flags:\n  worksome email change --user \\\"value\\\" --email \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"email\": \"...\",\n    \"user\": \"<id>\"\n  }",
+		Short:   "Change the email of the currently authenticated user. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome email change --input payload.json\n\n  # Using flags:\n  worksome email change --email \\\"value\\\" --current-password \\\"value\\\" --multi-factor-code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"email\": \"...\",\n    \"multiFactorCode\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -7649,13 +7893,17 @@ func newEmailChangeCmd() *cobra.Command {
 			if inputObj == nil {
 				inputObj = make(map[string]any)
 			}
-			if cmd.Flags().Changed("user") {
-				v, _ := cmd.Flags().GetString("user")
-				inputObj["user"] = v
-			}
 			if cmd.Flags().Changed("email") {
 				v, _ := cmd.Flags().GetString("email")
 				inputObj["email"] = v
+			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
 			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
@@ -7685,8 +7933,9 @@ func newEmailChangeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
-	cmd.Flags().String("user", "", "The ID of the user whose email address should be updated. If this is 'null' or excluded, the currently authenticated user's email will be changed.")
 	cmd.Flags().String("email", "", "The new email for the user.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -7776,7 +8025,7 @@ var employmentchangesApproveColumns = []output.Column{
 func newEmploymentChangesApproveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "approve",
-		Short:   "Mark an employment as updated.",
+		Short:   "Mark an employment as updated. Only a team member of the employment's employer of record can approve its changes.",
 		Example: "  # Using a JSON input file:\n  worksome employment-changes approve --input payload.json\n\n  # Using flags:\n  worksome employment-changes approve --employment \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"employment\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -8138,7 +8387,7 @@ var employmentsOnboardColumns = []output.Column{
 func newEmploymentsOnboardCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "onboard",
-		Short:   "Onboard an employment with optional employment costs.",
+		Short:   "Onboard an employment with optional employment costs. Only a team member of the employment's employer of record can onboard it.",
 		Example: "  # Using a JSON input file:\n  worksome employments onboard --input payload.json\n\n  # Using flags:\n  worksome employments onboard --employment \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"employment\": \"<id>\",\n    \"employmentCosts\": {\n      \"fixedAmount\": 0,\n      \"oneTimeAmount\": 0,\n      \"percentage\": 0\n    }\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -8886,7 +9135,7 @@ func NewForwardCandidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "forward-candidate",
 		Short:   "Present a candidate to a linked job with a specified rate.",
-		Example: "  # Using a JSON input file:\n  worksome forward-candidate --input payload.json\n\n  # Using flags:\n  worksome forward-candidate --source-candidate \\\"value\\\" --bid \\\"value\\\" --brief \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"bid\": \"<id>\",\n    \"brief\": \"...\",\n    \"fee\": {\n      \"basis\": \"PERCENTAGE\",\n      \"rate\": 0\n    },\n    \"files\": [\n      \"<id>\"\n    ],\n    \"links\": [\n      \"...\"\n    ],\n    \"payItemMarkups\": [\n      {\n        \"amount\": 0,\n        \"basis\": \"AMOUNT\",\n        \"payItem\": \"<id>\"\n      }\n    ],\n    \"sourceCandidate\": \"<id>\"\n  }",
+		Example: "  # Using a JSON input file:\n  worksome forward-candidate --input payload.json\n\n  # Using flags:\n  worksome forward-candidate --source-candidate \\\"value\\\" --bid \\\"value\\\" --brief \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"bid\": \"<id>\",\n    \"brief\": \"...\",\n    \"fee\": {\n      \"basis\": \"PERCENTAGE\",\n      \"rate\": 0\n    },\n    \"files\": [\n      \"<id>\"\n    ],\n    \"links\": [\n      \"...\"\n    ],\n    \"payItemMarkups\": [\n      {\n        \"amount\": 0,\n        \"basis\": \"AMOUNT\",\n        \"clientBilling\": \"PASS_THROUGH\",\n        \"payItem\": \"<id>\"\n      }\n    ],\n    \"sourceCandidate\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -9174,7 +9423,7 @@ var hiresColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 // NewHiresCmd creates the hires resource command.
@@ -9205,7 +9454,7 @@ func NewHiresCmd() *cobra.Command {
 func newHiresGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific hire. All parties of the hire can use this field for seeing their hire. A team member without access to all hires of a company sees only the hires of that company that they own.",
+		Short:   "Get a specific hire. All parties of the hire can use this field for seeing their hire. A team member without access to all hires of a company sees only the hires of that company that they own. A staffing agency or MSP company that manages the worker gets null for an offered hire until the client approves its creation. An MSP company that owns the supplier hire of a client hire still gets that client hire.",
 		Example: "  worksome hires get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -9243,7 +9492,7 @@ func newHiresGetCmd() *cobra.Command {
 func newHiresListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
-		Short:   "Get a list of hires. All parties of the hire can use this field for seeing their hires. A team member without access to all hires of a company sees only the hires of that company that they own.",
+		Short:   "Get a list of hires. All parties of the hire can use this field for seeing their hires. A team member without access to all hires of a company sees only the hires of that company that they own. A staffing agency or MSP company that manages the worker does not get an offered hire until the client approves its creation. An MSP company that owns the supplier hire of a client hire still gets that client hire.",
 		Example: "  worksome hires list -n 20\n  worksome hires list --all\n  worksome hires list --watch\n  worksome hires list --watch --watch-interval 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Apply --filter shorthand before reading individual flags
@@ -9582,13 +9831,13 @@ var hiresAttributeRecruiterToColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresAttributeRecruiterToCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "attribute-recruiter-to",
-		Short:   "Attribute a recruiter to a hire. Only companies can attribute recruiters to their hires.",
+		Short:   "Attribute a recruiter to a hire. Only companies can attribute recruiters to their hires. Requires the 'manage-contracts' team permission on the hire's company. A team member without access to all hires of that company can only change the hires they own.",
 		Example: "  # Using a JSON input file:\n  worksome hires attribute-recruiter-to --input payload.json\n\n  # Using flags:\n  worksome hires attribute-recruiter-to --hire \\\"value\\\" --recruiter \\\"value\\\" --fee \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"fee\": 0,\n    \"feeRate\": {\n      \"basis\": \"PERCENTAGE\",\n      \"rate\": 0\n    },\n    \"hire\": \"<id>\",\n    \"ownershipDays\": 0,\n    \"ownershipStartDate\": \"2024-01-01\",\n    \"recruiter\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -9679,7 +9928,7 @@ var hiresAttributeSupplierToColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresAttributeSupplierToCmd() *cobra.Command {
@@ -9766,13 +10015,13 @@ var hiresCancelColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "cancel",
-		Short:   "Cancel a hire. Only the hire's company can cancel the hire. Requires the 'manage-contracts' team permission on the hire's company. A worker never cancels a hire; declining an offered hire is 'rejectHire'.",
+		Short:   "Cancel a hire. Only the hire's company can cancel the hire. Requires the 'manage-contracts' team permission on the hire's company. A worker never cancels a hire; declining an offered hire is 'rejectHire'. A hire with payment requests cannot be canceled.",
 		Example: "  # Using a JSON input file:\n  worksome hires cancel --input payload.json\n\n  # Using flags:\n  worksome hires cancel --hire \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"hire\": \"<id>\",\n    \"message\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -9848,7 +10097,7 @@ var hiresCreateDraftColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresCreateDraftCmd() *cobra.Command {
@@ -9998,13 +10247,13 @@ var hiresRejectColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresRejectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "reject",
-		Short:   "Reject a hire.",
+		Short:   "Reject a hire. The worker, or the staffing agency managing them, rejects an offered hire that is not yet accepted. A worker cannot reject the client's hire of a supplier mirror.",
 		Example: "  # Using a JSON input file:\n  worksome hires reject --input payload.json\n\n  # Using flags:\n  worksome hires reject --account \\\"value\\\" --hire \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"hire\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -10080,13 +10329,13 @@ var hiresRemoveRecruiterFromColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresRemoveRecruiterFromCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "remove-recruiter-from",
-		Short:   "Remove a recruiter from a hire. Only companies can remove recruiters from their hires.",
+		Short:   "Remove a recruiter from a hire. Only companies can remove recruiters from their hires. Requires the 'manage-contracts' team permission on the hire's company. A team member without access to all hires of that company can only change the hires they own.",
 		Example: "  # Using a JSON input file:\n  worksome hires remove-recruiter-from --input payload.json\n\n  # Using flags:\n  worksome hires remove-recruiter-from --hire \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"hire\": \"<id>\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -10157,13 +10406,13 @@ var hiresShareColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresShareCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "share",
-		Short:   "Share a hire offer with a worker. Only companies can share hires with workers.",
+		Short:   "Share a hire offer with a worker. Only companies can share hires with workers. Requires the 'manage-contracts' team permission on the hire's company. A team member without access to all hires of that company can only change the hires they own.",
 		Example: "  # Using a JSON input file:\n  worksome hires share --input payload.json\n\n  # Using flags:\n  worksome hires share --hire \\\"value\\\" --message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"hire\": \"<id>\",\n    \"message\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -10239,13 +10488,13 @@ var hiresTerminateColumns = []output.Column{
 	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
 	{Header: "Latest Contract ID", Field: "latestContract.id"},
 	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Active Contract ID", Field: "activeContract.id"},
+	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
 }
 
 func newHiresTerminateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "terminate",
-		Short:   "Terminate a hire. Only the hire's company can terminate the hire. Requires the 'manage-contracts' team permission on the hire's company.",
+		Short:   "Terminate a hire. Only the hire's company can terminate the hire. Requires the 'manage-contracts' team permission on the hire's company. The hire must be accepted, active and not yet terminated, and today must fall within its active contract.",
 		Example: "  # Using a JSON input file:\n  worksome hires terminate --input payload.json\n\n  # Using flags:\n  worksome hires terminate --hire \\\"value\\\" --reason \\\"value\\\" --comments \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"comments\": \"...\",\n    \"date\": \"2024-01-01\",\n    \"hire\": \"<id>\",\n    \"message\": \"...\",\n    \"reason\": \"WORKER_UNAVAILABILITY\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -11356,7 +11605,7 @@ func newInvoicesListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("clients", nil, "Only show invoices issued to the specified client companies. For suppliers and MSPs: returns each client's invoices for work you supplied. Results are always limited to invoices you can already see, so a company you have no relationship with returns nothing. Unlike 'accounts', this matches only the company the invoice is issued to, not companies that supplied a payment request on it. An empty list applies no client filter.")
 	cmd.Flags().StringSlice("status", nil, "Only show invoices which have the supplied status. [PAID, UNPAID, OVERDUE, CREDITED]")
 	cmd.Flags().StringSlice("transaction-types", nil, "Only show invoices with the given transaction types. [INVOICE, CREDIT_NOTE, BATCH_INVOICE]")
-	cmd.Flags().String("search", "", "Filter invoices by PO number, invoice number, worker name, or amount.")
+	cmd.Flags().String("search", "", "Filter invoices by PO number, invoice number, worker name, or amount. On a batch invoice, the PO number and worker name match only the rows whose worker you can see. The amount matches only the invoices whose 'grossAmount' you can see.")
 	cmd.Flags().Bool("has-purchase-order-number", false, "Limit to invoices that either have or do not have payment requests with Purchase Order numbers.")
 	cmd.Flags().StringSlice("currency", nil, "Filter invoices by currency. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
 	cmd.Flags().StringSlice("external-identifiers", nil, "Only show invoices with the specified external identifiers.")
@@ -12435,7 +12684,7 @@ func NewJobsCmd() *cobra.Command {
 func newJobsGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific job.",
+		Short:   "Get a specific job. The worker, and a staffing agency or company that manages the worker, see the job values before a change to an offer while the change waits for the client's approval.",
 		Example: "  worksome jobs get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -12505,6 +12754,10 @@ func newJobsListCmd() *cobra.Command {
 			if cmd.Flags().Changed("owners") {
 				v, _ := cmd.Flags().GetStringSlice("owners")
 				vars["owners"] = v
+			}
+			if cmd.Flags().Changed("end-clients") {
+				v, _ := cmd.Flags().GetStringSlice("end-clients")
+				vars["endClients"] = v
 			}
 			if cmd.Flags().Changed("markets") {
 				v, _ := cmd.Flags().GetStringSlice("markets")
@@ -12704,6 +12957,7 @@ func newJobsListCmd() *cobra.Command {
 	cmd.Flags().Int("watch-interval", 5, "Interval in seconds between refreshes (used with --watch)")
 	cmd.Flags().StringSlice("accounts", nil, "Only show jobs created by a specific account.")
 	cmd.Flags().StringSlice("owners", nil, "Only show jobs owned by specific users.")
+	cmd.Flags().StringSlice("end-clients", nil, "Only show an MSP's copies of jobs from the given end clients. Jobs without an end client are left out. An empty list applies no client filter.")
 	cmd.Flags().StringSlice("markets", nil, "Only show jobs in the specified markets. [US, UK, IE, EU, CA, FR, DE, DK, NO, SE, FI, LT, UAE, SG, AU, NL, WW]")
 	cmd.Flags().String("search", "", "Search job posts.")
 	cmd.Flags().StringSlice("currencies", nil, "Only show jobs using the specified currencies. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
@@ -13017,7 +13271,7 @@ func newJobsEndCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("id", "", "The ID of the job.")
-	cmd.Flags().String("account-id", "", "The ID of the account performing the action.")
+	cmd.Flags().String("account-id", "", "The ID of the company that owns the job, which performs the action.")
 	return cmd
 }
 
@@ -13088,7 +13342,7 @@ func newJobsEndManyCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
-	cmd.Flags().String("account-id", "", "The ID of the account performing the action.")
+	cmd.Flags().String("account-id", "", "The ID of the company performing the action. A job of another company is skipped.")
 	return cmd
 }
 
@@ -13189,7 +13443,7 @@ func newJobsUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
 		Short:   "Update a job's details. Only companies can update jobs. This is the follow-up to 'createJob' — use it to set the full role details (description, rates, dates, location, visibility) and to publish the job when ready. All fields are optional; only the fields you provide will be updated.",
-		Example: "  # Using a JSON input file:\n  worksome jobs update --input payload.json\n\n  # Using flags:\n  worksome jobs update --id \\\"value\\\" --locale \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"association\": \"SMALL_TASK\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"endDateTimeframe\": \"ONE_MONTH\",\n    \"evaluationPeriod\": \"MONTH\",\n    \"expectedExperienceLevel\": [\n      \"STUDENT\"\n    ],\n    \"externalIdentifier\": \"...\",\n    \"id\": \"<id>\",\n    \"industries\": [\n      \"<id>\"\n    ],\n    \"isExtensionAvailable\": false,\n    \"languages\": [\n      {\n        \"experience\": \"GOOD\",\n        \"name\": \"ARABIC\"\n      }\n    ],\n    \"locale\": \"ENGLISH\",\n    \"location\": {\n      \"address\": \"...\",\n      \"city\": \"...\",\n      \"country\": \"...\",\n      \"postCode\": \"...\",\n      \"state\": \"...\"\n    },\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"newPayItem\": {\n          \"basis\": \"FLAT\",\n          \"name\": \"...\",\n          \"unit\": \"HOUR\",\n          \"unitLabel\": \"...\"\n        },\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"published\": false,\n    \"rateType\": {\n      \"range\": {\n        \"maximum\": 0,\n        \"minimum\": 0\n      },\n      \"rate\": 0,\n      \"type\": \"HOURLY\"\n    },\n    \"removed\": false,\n    \"removedCause\": \"...\",\n    \"requiredWorkers\": 0,\n    \"skills\": [\n      \"...\"\n    ],\n    \"sourcingDeadlineChoice\": \"USE_DEFAULT\",\n    \"sourcingEndDate\": \"2024-01-01T00:00:00Z\",\n    \"sourcingEndDateLocal\": \"...\",\n    \"startDate\": \"2024-01-01\",\n    \"startDateTimeframe\": \"ASAP\",\n    \"visibility\": [\n      \"VISIBLE_FOR_TRUSTED_CONTACTS\"\n    ]\n  }",
+		Example: "  # Using a JSON input file:\n  worksome jobs update --input payload.json\n\n  # Using flags:\n  worksome jobs update --id \\\"value\\\" --locale \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"association\": \"SMALL_TASK\",\n    \"attachments\": [\n      \"<id>\"\n    ],\n    \"contactEmail\": \"...\",\n    \"contactName\": \"...\",\n    \"contactPhone\": \"...\",\n    \"customFieldValues\": [\n      {\n        \"boolean\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": false\n        },\n        \"date\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"fileUpload\": {\n          \"fileId\": \"<id>\",\n          \"fileIds\": [\n            \"<id>\"\n          ],\n          \"id\": \"<id>\",\n          \"slug\": \"...\"\n        },\n        \"freeText\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"...\"\n        },\n        \"multiSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"values\": [\n            \"<id>\"\n          ]\n        },\n        \"singleSelect\": {\n          \"id\": \"<id>\",\n          \"slug\": \"...\",\n          \"value\": \"<id>\"\n        }\n      }\n    ],\n    \"description\": \"...\",\n    \"endDate\": \"2024-01-01\",\n    \"endDateTimeframe\": \"ONE_MONTH\",\n    \"evaluationPeriod\": \"MONTH\",\n    \"expectedExperienceLevel\": [\n      \"STUDENT\"\n    ],\n    \"externalIdentifier\": \"...\",\n    \"id\": \"<id>\",\n    \"industries\": [\n      \"<id>\"\n    ],\n    \"isExtensionAvailable\": false,\n    \"languages\": [\n      {\n        \"experience\": \"GOOD\",\n        \"name\": \"ARABIC\"\n      }\n    ],\n    \"locale\": \"ENGLISH\",\n    \"location\": {\n      \"address\": \"...\",\n      \"city\": \"...\",\n      \"country\": \"...\",\n      \"postCode\": \"...\",\n      \"state\": \"...\"\n    },\n    \"locationPreference\": {\n      \"address\": \"...\",\n      \"preference\": \"ONSITE_ONLY\"\n    },\n    \"name\": \"...\",\n    \"owners\": [\n      \"<id>\"\n    ],\n    \"payItems\": [\n      {\n        \"newPayItem\": {\n          \"basis\": \"FLAT\",\n          \"category\": \"OVERTIME\",\n          \"name\": \"...\",\n          \"paysAs\": \"FULL_RATE\",\n          \"unit\": \"HOUR\",\n          \"unitLabel\": \"...\"\n        },\n        \"payItem\": \"<id>\",\n        \"percentage\": 0,\n        \"price\": 0\n      }\n    ],\n    \"published\": false,\n    \"rateType\": {\n      \"range\": {\n        \"maximum\": 0,\n        \"minimum\": 0\n      },\n      \"rate\": 0,\n      \"type\": \"HOURLY\"\n    },\n    \"removed\": false,\n    \"removedCause\": \"...\",\n    \"requiredWorkers\": 0,\n    \"skills\": [\n      \"...\"\n    ],\n    \"sourcingDeadlineChoice\": \"USE_DEFAULT\",\n    \"sourcingEndDate\": \"2024-01-01T00:00:00Z\",\n    \"sourcingEndDateLocal\": \"...\",\n    \"startDate\": \"2024-01-01\",\n    \"startDateTimeframe\": \"ASAP\",\n    \"visibility\": [\n      \"VISIBLE_FOR_TRUSTED_CONTACTS\"\n    ]\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -13528,6 +13782,109 @@ func newLabsFeaturesSetCmd() *cobra.Command {
 	cmd.Flags().String("account", "", "The company.")
 	cmd.Flags().String("feature", "", "The feature's key, as returned by 'labsFeatures'.")
 	cmd.Flags().Bool("enabled", false, "Whether the feature should be on for the company.")
+	return cmd
+}
+
+// NewMessageCmd creates the message resource command.
+func NewMessageCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "message",
+		Short: "**Experimental.** Send a text message in an existing conversation.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newMessageCreateCmd())
+
+	return cmd
+}
+
+var messageCreateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Body", Field: "body"},
+	{Header: "Author ID", Field: "author.id"},
+	{Header: "Author Name", Field: "author.name"},
+	{Header: "Account ID", Field: "account.id"},
+	{Header: "Account Name", Field: "account.name"},
+	{Header: "Type", Field: "type"},
+	{Header: "Files ID", Field: "files.id"},
+}
+
+func newMessageCreateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "create",
+		Short:   "**Experimental.** Send a text message in an existing conversation. The other participants are notified as for a message sent in Worksome, which can include an email. A sent message cannot be edited, and sending the same input twice sends two messages. Requires the 'participate-dialog' team permission on the sending account, and access to the conversation through that account. A closed conversation, or one whose other party has left Worksome, returns an error and nothing is sent.",
+		Example: "  # Using a JSON input file:\n  worksome message create --input payload.json\n\n  # Using flags:\n  worksome message create --conversation \\\"value\\\" --account \\\"value\\\" --body \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"body\": \"...\",\n    \"conversation\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("conversation") {
+				v, _ := cmd.Flags().GetString("conversation")
+				inputObj["conversation"] = v
+			}
+			if cmd.Flags().Changed("account") {
+				v, _ := cmd.Flags().GetString("account")
+				inputObj["account"] = v
+			}
+			if cmd.Flags().Changed("body") {
+				v, _ := cmd.Flags().GetString("body")
+				inputObj["body"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"conversation", "conversation"}, {"account", "account"}, {"body", "body"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "CreateMessage", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.CreateMessage(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, messageCreateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("conversation", "", "The conversation to send the message in.")
+	cmd.Flags().String("account", "", "The account to send the message from. It must be one of the viewer's accounts and take part in the conversation.")
+	cmd.Flags().String("body", "", "The text of the message, at most 10,000 characters. HTML is not allowed.")
 	return cmd
 }
 
@@ -14160,8 +14517,8 @@ var multifactorsCreateSmsColumns = []output.Column{
 func newMultiFactorsCreateSmsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create-sms",
-		Short:   "Create a new multi-factor authentication implementation.",
-		Example: "  # Using a JSON input file:\n  worksome multi-factors create-sms --input payload.json\n\n  # Using flags:\n  worksome multi-factors create-sms --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"name\": \"...\"\n  }",
+		Short:   "Create a new multi-factor authentication implementation. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome multi-factors create-sms --input payload.json\n\n  # Using flags:\n  worksome multi-factors create-sms --name \\\"value\\\" --current-password \\\"value\\\" --multi-factor-code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"multiFactorCode\": \"...\",\n    \"name\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -14190,6 +14547,14 @@ func newMultiFactorsCreateSmsCmd() *cobra.Command {
 			if cmd.Flags().Changed("name") {
 				v, _ := cmd.Flags().GetString("name")
 				inputObj["name"] = v
+			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
 			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
@@ -14215,6 +14580,8 @@ func newMultiFactorsCreateSmsCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("name", "", "An optional name for the SMS multi-factor authentication implementation.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -14228,8 +14595,8 @@ var multifactorsCreateTotpColumns = []output.Column{
 func newMultiFactorsCreateTotpCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create-totp",
-		Short:   "Create a new multi-factor authentication implementation.",
-		Example: "  # Using a JSON input file:\n  worksome multi-factors create-totp --input payload.json\n\n  # Using flags:\n  worksome multi-factors create-totp --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"name\": \"...\"\n  }",
+		Short:   "Create a new multi-factor authentication implementation. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome multi-factors create-totp --input payload.json\n\n  # Using flags:\n  worksome multi-factors create-totp --name \\\"value\\\" --current-password \\\"value\\\" --multi-factor-code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"multiFactorCode\": \"...\",\n    \"name\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -14259,6 +14626,14 @@ func newMultiFactorsCreateTotpCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetString("name")
 				inputObj["name"] = v
 			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
+			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
 			if err := requireInput(vars); err != nil {
@@ -14283,6 +14658,8 @@ func newMultiFactorsCreateTotpCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("name", "", "An optional name for the TOTP multi-factor authentication implementation.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -14300,8 +14677,8 @@ var multifactorsRemoveColumns = []output.Column{
 func newMultiFactorsRemoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "remove",
-		Short:   "Remove a multi-factor authentication implementation.",
-		Example: "  # Using a JSON input file:\n  worksome multi-factors remove --input payload.json\n\n  # Using flags:\n  worksome multi-factors remove --id \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"id\": \"<id>\"\n  }",
+		Short:   "Remove a multi-factor authentication implementation. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome multi-factors remove --input payload.json\n\n  # Using flags:\n  worksome multi-factors remove --id \\\"value\\\" --current-password \\\"value\\\" --multi-factor-code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"id\": \"<id>\",\n    \"multiFactorCode\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -14330,6 +14707,14 @@ func newMultiFactorsRemoveCmd() *cobra.Command {
 			if cmd.Flags().Changed("id") {
 				v, _ := cmd.Flags().GetString("id")
 				inputObj["id"] = v
+			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
 			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
@@ -14360,6 +14745,8 @@ func newMultiFactorsRemoveCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("id", "", "The ID of the multi-factor authentication implementation to remove.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -14377,8 +14764,8 @@ var multifactorsVerifySmsColumns = []output.Column{
 func newMultiFactorsVerifySmsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "verify-sms",
-		Short:   "Verify a multi-factor authentication implementation.",
-		Example: "  # Using a JSON input file:\n  worksome multi-factors verify-sms --input payload.json\n\n  # Using flags:\n  worksome multi-factors verify-sms --id \\\"value\\\" --code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"code\": \"...\",\n    \"id\": \"<id>\"\n  }",
+		Short:   "Verify a multi-factor authentication implementation. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome multi-factors verify-sms --input payload.json\n\n  # Using flags:\n  worksome multi-factors verify-sms --id \\\"value\\\" --code \\\"value\\\" --current-password \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"code\": \"...\",\n    \"currentPassword\": \"...\",\n    \"id\": \"<id>\",\n    \"multiFactorCode\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -14411,6 +14798,14 @@ func newMultiFactorsVerifySmsCmd() *cobra.Command {
 			if cmd.Flags().Changed("code") {
 				v, _ := cmd.Flags().GetString("code")
 				inputObj["code"] = v
+			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
 			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
@@ -14442,6 +14837,8 @@ func newMultiFactorsVerifySmsCmd() *cobra.Command {
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("id", "", "The ID of the SMS multi-factor authentication implementation to verify.")
 	cmd.Flags().String("code", "", "The current SMS authentication code to verify the implementation with.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -14459,8 +14856,8 @@ var multifactorsVerifyTotpColumns = []output.Column{
 func newMultiFactorsVerifyTotpCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "verify-totp",
-		Short:   "Verify a TOTP multi-factor authentication implementation.",
-		Example: "  # Using a JSON input file:\n  worksome multi-factors verify-totp --input payload.json\n\n  # Using flags:\n  worksome multi-factors verify-totp --id \\\"value\\\" --code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"code\": \"...\",\n    \"id\": \"<id>\"\n  }",
+		Short:   "Verify a TOTP multi-factor authentication implementation. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome multi-factors verify-totp --input payload.json\n\n  # Using flags:\n  worksome multi-factors verify-totp --id \\\"value\\\" --code \\\"value\\\" --current-password \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"code\": \"...\",\n    \"currentPassword\": \"...\",\n    \"id\": \"<id>\",\n    \"multiFactorCode\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -14494,6 +14891,14 @@ func newMultiFactorsVerifyTotpCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetString("code")
 				inputObj["code"] = v
 			}
+			if cmd.Flags().Changed("current-password") {
+				v, _ := cmd.Flags().GetString("current-password")
+				inputObj["currentPassword"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
+			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
 			if err := requireInput(vars); err != nil {
@@ -14524,6 +14929,8 @@ func newMultiFactorsVerifyTotpCmd() *cobra.Command {
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("id", "", "The ID of the TOTP multi-factor authentication implementation to verify.")
 	cmd.Flags().String("code", "", "The current TOTP authentication code to verify the implementation with.")
+	cmd.Flags().String("current-password", "", "The user's current password. Required when the user has a password.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -15154,7 +15561,7 @@ func NewOrganisationCmd() *cobra.Command {
 func newOrganisationGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific organisation.",
+		Short:   "Get a specific organisation. Returns 'null' when the viewer is not a member of it or of one of its divisions.",
 		Example: "  worksome organisation get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -15331,6 +15738,10 @@ func newOrganisationTrustedContactsListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("statuses")
 				vars["statuses"] = v
 			}
+			if cmd.Flags().Changed("addable-as-candidate") {
+				v, _ := cmd.Flags().GetBool("addable-as-candidate")
+				vars["addableAsCandidate"] = v
+			}
 			if cmd.Flags().Changed("origin") {
 				v, _ := cmd.Flags().GetString("origin")
 				vars["origin"] = v
@@ -15465,6 +15876,7 @@ func newOrganisationTrustedContactsListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states.")
 	cmd.Flags().String("invited-by-users", "", "Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company. (JSON for InvitedByInput, e.g. {\"includeAutomation\":false,\"users\":[\"<id>\"]})")
 	cmd.Flags().StringSlice("statuses", nil, "Supply a list of statuses to filter workers by. [INVITED, ACTIVE, DECLINED, APPLIED, BLOCKED]")
+	cmd.Flags().Bool("addable-as-candidate", false, "Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never signed in.")
 	cmd.Flags().String("origin", "", "Filter the contacts by their origin. Have they been added or invited [INVITED, ADDED]")
 	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. [HAS_OWNERSHIP, NO_OWNERSHIP]")
 	cmd.Flags().String("managed-status", "", "Filter contacts by their managed status (worker, staffing agency, or unmanaged). [STAFFING_AGENCY, WORKER, UNMANAGED]")
@@ -15628,7 +16040,7 @@ var partnerColumns = []output.Column{
 func NewPartnerCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "partner",
-		Short: "Get a specific partner.",
+		Short: "Get a specific partner the authenticated user belongs to (a pending invite counts), or that employs a worker on an employment they can see.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
@@ -15644,7 +16056,7 @@ func NewPartnerCmd() *cobra.Command {
 func newPartnerGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific partner.",
+		Short:   "Get a specific partner the authenticated user belongs to (a pending invite counts), or that employs a worker on an employment they can see. Null for any other partner.",
 		Example: "  worksome partner get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -15771,8 +16183,8 @@ var passwordCreateColumns = []output.Column{
 func newPasswordCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create",
-		Short:   "Create a password for the authenticated user. This operation is only allowed if the user currently does not have a password for changing the password see 'updatePassword' operation instead.",
-		Example: "  # Using a JSON input file:\n  worksome password create --input payload.json\n\n  # Using flags:\n  worksome password create --password \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"password\": \"...\"\n  }",
+		Short:   "Create a password for the authenticated user. This operation is only allowed if the user currently does not have a password for changing the password see 'updatePassword' operation instead. Requires a 'multiFactorCode' when the user has multi-factor authentication. A user without it must have signed in, or opened their team invitation link, within the last 10 minutes. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome password create --input payload.json\n\n  # Using flags:\n  worksome password create --password \\\"value\\\" --multi-factor-code \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"multiFactorCode\": \"...\",\n    \"password\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -15801,6 +16213,10 @@ func newPasswordCreateCmd() *cobra.Command {
 			if cmd.Flags().Changed("password") {
 				v, _ := cmd.Flags().GetString("password")
 				inputObj["password"] = v
+			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
 			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
@@ -15831,6 +16247,7 @@ func newPasswordCreateCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("password", "", "The password which will be set on the user.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -15848,8 +16265,8 @@ var passwordUpdateColumns = []output.Column{
 func newPasswordUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
-		Short:   "Update a user's password.",
-		Example: "  # Using a JSON input file:\n  worksome password update --input payload.json\n\n  # Using flags:\n  worksome password update --current-password \\\"value\\\" --password \\\"value\\\" --password-confirmation \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"password\": \"...\",\n    \"passwordConfirmation\": \"...\"\n  }",
+		Short:   "Update a user's password. Requires the user's 'currentPassword', and a 'multiFactorCode' when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has 'extensions.code' 'SIGN_IN_REQUIRED'. When the user signed in through a team invitation link and must create a password first, the error has 'extensions.code' 'CREATE_PASSWORD_REQUIRED'. Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.",
+		Example: "  # Using a JSON input file:\n  worksome password update --input payload.json\n\n  # Using flags:\n  worksome password update --current-password \\\"value\\\" --password \\\"value\\\" --password-confirmation \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"currentPassword\": \"...\",\n    \"multiFactorCode\": \"...\",\n    \"password\": \"...\",\n    \"passwordConfirmation\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -15887,6 +16304,10 @@ func newPasswordUpdateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetString("password-confirmation")
 				inputObj["passwordConfirmation"] = v
 			}
+			if cmd.Flags().Changed("multi-factor-code") {
+				v, _ := cmd.Flags().GetString("multi-factor-code")
+				inputObj["multiFactorCode"] = v
+			}
 			vars["input"] = inputObj
 			// Refuse to call the API with an empty input object.
 			if err := requireInput(vars); err != nil {
@@ -15918,6 +16339,7 @@ func newPasswordUpdateCmd() *cobra.Command {
 	cmd.Flags().String("current-password", "", "The current password for the user.")
 	cmd.Flags().String("password", "", "The new password for the user.")
 	cmd.Flags().String("password-confirmation", "", "The confirmation of the password for the user.")
+	cmd.Flags().String("multi-factor-code", "", "A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.")
 	return cmd
 }
 
@@ -15927,9 +16349,9 @@ var payitemsColumns = []output.Column{
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
 	{Header: "Basis", Field: "basis"},
+	{Header: "Pays As", Field: "paysAs"},
+	{Header: "Category", Field: "category"},
 	{Header: "Unit", Field: "unit"},
-	{Header: "Unit Label", Field: "unitLabel"},
-	{Header: "Currency", Field: "currency"},
 }
 
 // NewPayItemsCmd creates the pay-items resource command.
@@ -15952,7 +16374,7 @@ func NewPayItemsCmd() *cobra.Command {
 func newPayItemsListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
-		Short:   "**Experimental.** Get a list of pay items in the catalogue of the authenticated accounts. Archived pay items are left out unless 'includeArchived' is true.",
+		Short:   "**Experimental.** Get a list of pay items in the catalogue of the authenticated accounts. Archived pay items are left out unless 'includeArchived' is true, and so are those of an account that has pay items switched off.",
 		Example: "  worksome pay-items list -n 20\n  worksome pay-items list --all\n  worksome pay-items list --watch\n  worksome pay-items list --watch --watch-interval 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Apply --filter shorthand before reading individual flags
@@ -16106,16 +16528,16 @@ var payitemsCreateColumns = []output.Column{
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
 	{Header: "Basis", Field: "basis"},
+	{Header: "Pays As", Field: "paysAs"},
+	{Header: "Category", Field: "category"},
 	{Header: "Unit", Field: "unit"},
-	{Header: "Unit Label", Field: "unitLabel"},
-	{Header: "Currency", Field: "currency"},
 }
 
 func newPayItemsCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create",
-		Short:   "**Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be changed afterwards: a different one is a new pay item.",
-		Example: "  # Using a JSON input file:\n  worksome pay-items create --input payload.json\n\n  # Using flags:\n  worksome pay-items create --account \\\"value\\\" --name \\\"value\\\" --basis \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"basis\": \"FLAT\",\n    \"currency\": \"AED\",\n    \"effectiveAt\": \"2024-01-01\",\n    \"name\": \"...\",\n    \"percentage\": 0,\n    \"price\": 0,\n    \"relativeTo\": \"<id>\",\n    \"unit\": \"HOUR\",\n    \"unitLabel\": \"...\"\n  }",
+		Short:   "**Experimental.** Add a pay item to an account's catalogue. The pay item starts active. Its basis, how it is paid, unit, currency and the pay item it is relative to cannot be changed afterwards: a different one is a new pay item. Refused with the error 'PAY_ITEMS_NOT_ENABLED' while the account has pay items switched off.",
+		Example: "  # Using a JSON input file:\n  worksome pay-items create --input payload.json\n\n  # Using flags:\n  worksome pay-items create --account \\\"value\\\" --name \\\"value\\\" --basis \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"account\": \"<id>\",\n    \"basis\": \"FLAT\",\n    \"category\": \"OVERTIME\",\n    \"currency\": \"AED\",\n    \"effectiveAt\": \"2024-01-01\",\n    \"name\": \"...\",\n    \"paysAs\": \"FULL_RATE\",\n    \"percentage\": 0,\n    \"price\": 0,\n    \"relativeTo\": \"<id>\",\n    \"unit\": \"HOUR\",\n    \"unitLabel\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -16153,6 +16575,14 @@ func newPayItemsCreateCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetString("basis")
 				inputObj["basis"] = v
 			}
+			if cmd.Flags().Changed("pays-as") {
+				v, _ := cmd.Flags().GetString("pays-as")
+				inputObj["paysAs"] = v
+			}
+			if cmd.Flags().Changed("category") {
+				v, _ := cmd.Flags().GetString("category")
+				inputObj["category"] = v
+			}
 			if cmd.Flags().Changed("unit") {
 				v, _ := cmd.Flags().GetString("unit")
 				inputObj["unit"] = v
@@ -16188,7 +16618,7 @@ func newPayItemsCreateCmd() *cobra.Command {
 			}
 			// Name every missing required field here, rather than letting the
 			// server reject the request one field at a time.
-			if err := requireFields(inputObj, []requiredField{{"account", "account"}, {"name", "name"}, {"basis", "basis"}}); err != nil {
+			if err := requireFields(inputObj, []requiredField{{"account", "account"}, {"name", "name"}, {"basis", "basis"}, {"paysAs", "pays-as"}}); err != nil {
 				return err
 			}
 			dryRun, _ := cmd.Flags().GetBool("dry-run")
@@ -16212,18 +16642,26 @@ func newPayItemsCreateCmd() *cobra.Command {
 	cmd.Flags().String("account", "", "The company or organisation whose catalogue the pay item is added to.")
 	cmd.Flags().String("name", "", "The name of the pay item.")
 	cmd.Flags().String("basis", "", "How the pay item's price is worked out. [FLAT, PER_UNIT, PERCENTAGE]")
-	cmd.Flags().String("unit", "", "The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones. [HOUR, DAY, SHIFT, WEEK, MONTH, OTHER]")
+	cmd.Flags().String("pays-as", "", "Whether the pay item's price is the whole pay for its hours or days ('FULL_RATE'), or is paid on top of the contract's rate ('PREMIUM'). 'FULL_RATE' is accepted only for a percentage pay item that applies to the contract's rate, and for a per-unit pay item priced per hour, day, week or month. [FULL_RATE, PREMIUM]")
+	cmd.Flags().String("category", "", "What kind of pay the pay item is, such as overtime. A label only: it never changes an amount. [OVERTIME, IRREGULAR_HOURS, WEEKEND, NIGHT, PUBLIC_HOLIDAY, SHIFT, STANDBY, ALLOWANCE]")
+	cmd.Flags().String("unit", "", "The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones. 'LUMP_SUM' is not accepted. [HOUR, DAY, SHIFT, WEEK, MONTH, OTHER, LUMP_SUM]")
 	cmd.Flags().String("unit-label", "", "The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.")
 	cmd.Flags().String("currency", "", "The currency the pay item is priced in. Required for flat and per-unit pay items, and must be absent for percentage ones, which have no currency. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
 	cmd.Flags().Float64("price", 0, "The pay item's starting price, in its currency and in major units (such as dollars, not cents). Leave out to price it later. Must be absent for percentage pay items.")
 	cmd.Flags().Float64("percentage", 0, "The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later. Must be absent for flat and per-unit pay items.")
-	cmd.Flags().String("relative-to", "", "The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.")
+	cmd.Flags().String("relative-to", "", "The pay item, in the same catalogue, whose price on a contract this percentage pay item applies to: a flat or per-unit pay item, or a percentage pay item that pays at its full rate. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.")
 	cmd.Flags().String("effective-at", "", "The date the starting price takes effect. Defaults to today, and cannot be in the past.")
 	cmd.RegisterFlagCompletionFunc("basis", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"FLAT", "PER_UNIT", "PERCENTAGE"}, cobra.ShellCompDirectiveNoFileComp
 	})
+	cmd.RegisterFlagCompletionFunc("pays-as", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return []string{"FULL_RATE", "PREMIUM"}, cobra.ShellCompDirectiveNoFileComp
+	})
+	cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return []string{"OVERTIME", "IRREGULAR_HOURS", "WEEKEND", "NIGHT", "PUBLIC_HOLIDAY", "SHIFT", "STANDBY", "ALLOWANCE"}, cobra.ShellCompDirectiveNoFileComp
+	})
 	cmd.RegisterFlagCompletionFunc("unit", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return []string{"HOUR", "DAY", "SHIFT", "WEEK", "MONTH", "OTHER"}, cobra.ShellCompDirectiveNoFileComp
+		return []string{"HOUR", "DAY", "SHIFT", "WEEK", "MONTH", "OTHER", "LUMP_SUM"}, cobra.ShellCompDirectiveNoFileComp
 	})
 	cmd.RegisterFlagCompletionFunc("currency", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"AED", "AUD", "CAD", "DKK", "EUR", "GBP", "NOK", "SEK", "SGD", "USD"}, cobra.ShellCompDirectiveNoFileComp
@@ -16715,8 +17153,8 @@ func newPaymentRequestsCreateCmd() *cobra.Command {
 	cmd.Flags().String("start-date", "", "The date that the payment request started.")
 	cmd.Flags().String("end-date", "", "The date that the payment request ended (if applicable).")
 	cmd.Flags().Float64("rate", 0, "The rate for the payment request.")
-	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. Pay item charge lines are added to the total on top of it.")
-	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. When no timesheet is linked, it is all the time worked, including the time of the pay items that pay at their full rate ('FULL_RATE'): that time is paid at those items' prices and not again at the rate, so the standard time is 'billableTime' less their quantities. Other pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. The payment request's total adds its pay items to it; 'lines' shows how the total is made up.")
 	cmd.Flags().String("comments", "", "Comments related to the payment request.")
 	cmd.Flags().String("timesheet", "", "The timesheet to link to the payment request.")
 	return cmd
@@ -16908,10 +17346,10 @@ func newPaymentRequestsUpdateCmd() *cobra.Command {
 	cmd.Flags().String("start-date", "", "The date that the payment request started.")
 	cmd.Flags().String("end-date", "", "The date that the payment request ended (if applicable).")
 	cmd.Flags().Float64("rate", 0, "The rate for the payment request.")
-	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. Pay item charge lines are added to the total on top of it.")
-	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-time", 0, "The billable time for the payment request. When no timesheet is linked, it is all the time worked, including the time of the pay items that pay at their full rate ('FULL_RATE'): that time is paid at those items' prices and not again at the rate, so the standard time is 'billableTime' less their quantities. Other pay item charge lines are added to the total on top of it.")
+	cmd.Flags().Float64("billable-total", 0, "The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. The payment request's total adds its pay items to it; 'lines' shows how the total is made up.")
 	cmd.Flags().String("comments", "", "Comments related to the payment request.")
-	cmd.Flags().String("timesheet", "", "The timesheet to link to the payment request.")
+	cmd.Flags().String("timesheet", "", "The timesheet to link to the payment request. When the payment request has no timesheet yet and has time on pay items that pay at their full rate ('FULL_RATE'), send 'billableTime' too: with a timesheet it is the standard time only, without the time of those pay items.")
 	cmd.Flags().String("purchase-order-number", "", "The purchase order number for the payment request.")
 	return cmd
 }
@@ -18766,9 +19204,9 @@ var repricepayitemHoistedColumns = []output.Column{
 	{Header: "Account Name", Field: "account.name"},
 	{Header: "Name", Field: "name"},
 	{Header: "Basis", Field: "basis"},
+	{Header: "Pays As", Field: "paysAs"},
+	{Header: "Category", Field: "category"},
 	{Header: "Unit", Field: "unit"},
-	{Header: "Unit Label", Field: "unitLabel"},
-	{Header: "Currency", Field: "currency"},
 }
 
 // NewRepricePayItemCmd creates the reprice-pay-item resource command.
@@ -19062,7 +19500,7 @@ func NewSharedJobsCmd() *cobra.Command {
 func newSharedJobsListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
-		Short:   "Available jobs actively shared with one of the viewer's staffing agency or company supplier accounts. Refused when the viewer does not belong to the account, it is not a staffing agency or company supplier, or the viewer may not access its shared jobs.",
+		Short:   "Available jobs actively shared with one of the viewer's staffing agency or company supplier accounts. Refused when the viewer does not belong to the account, it is not a staffing agency or company supplier, or the viewer may not access its shared jobs. A staffing agency or company that manages the worker of an offer sees the job values before a change to the offer while the change waits for the client's approval.",
 		Example: "  worksome shared-jobs list -n 20\n  worksome shared-jobs list --all\n  worksome shared-jobs list --watch\n  worksome shared-jobs list --watch --watch-interval 10",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Apply --filter shorthand before reading individual flags
@@ -19667,7 +20105,7 @@ func NewSubmitComplianceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "submit-compliance",
 		Short:   "Submit information for a compliance — e.g.",
-		Example: "  # Using a JSON input file:\n  worksome submit-compliance --input payload.json\n\n  # Example payload.json:\n  {\n    \"generic\": {\n      \"data\": {},\n      \"hireId\": \"<id>\",\n      \"name\": \"ADDRESS\"\n    },\n    \"reviewRecruiter\": {\n      \"decision\": \"CLEARED\",\n      \"nextReviewAt\": \"2024-01-01\",\n      \"recruiterId\": \"<id>\",\n      \"recruiterMessage\": \"...\"\n    },\n    \"reviewWorker\": {\n      \"decision\": \"CLEARED\",\n      \"nextReviewAt\": \"2024-01-01\",\n      \"workerId\": \"<id>\",\n      \"workerMessage\": \"...\"\n    }\n  }",
+		Example: "  # Using a JSON input file:\n  worksome submit-compliance --input payload.json\n\n  # Example payload.json:\n  {\n    \"generic\": {\n      \"account\": \"<id>\",\n      \"data\": {},\n      \"hireId\": \"<id>\",\n      \"name\": \"ADDRESS\"\n    },\n    \"reviewRecruiter\": {\n      \"decision\": \"CLEARED\",\n      \"nextReviewAt\": \"2024-01-01\",\n      \"recruiterId\": \"<id>\",\n      \"recruiterMessage\": \"...\"\n    },\n    \"reviewWorker\": {\n      \"decision\": \"CLEARED\",\n      \"nextReviewAt\": \"2024-01-01\",\n      \"workerId\": \"<id>\",\n      \"workerMessage\": \"...\"\n    }\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
 			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
@@ -21301,7 +21739,7 @@ func newTimesheetsCreateCustomCmd() *cobra.Command {
 	}
 	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
 	cmd.Flags().String("schema", "", "The schema for the data format of the submitted timesheet data. Contact Worksome to obtain information on supported schemas.")
-	cmd.Flags().String("data", "", "The custom data for the timesheet.")
+	cmd.Flags().String("data", "", "The custom data for the timesheet. In the default-json schema a row replaces the hire's earlier row with the same 'externalId' and 'reportedDate'. To move hours within one week, send the old date with 0 hours in the same submission. To move them to another week, send the old date with 0 hours first. When they are the only payable hours of their week or payment request, and the new date is not part of it, contact Worksome Support to move them instead. A payable default-json row with hours is refused when the hire already has payable hours with its 'externalId' on another date, unless the submission also replaces a saved row that has payable hours and that 'externalId': on the row's own date, on another date of the same week with a payable row, or in another week with payable hours. So give separate work its own 'externalId'. A default-json row can also have a 'payItem', and in default-csv a 'pay_item' column, with the name of a pay item, compared without regard to case. It is matched among the pay items a timesheet line of the hire can carry on the row's date. A row with a pay item applies to hourly contracts only, must be payable, and is refused when no pay item, or more than one, has that name. A row for a pay item that is paid on top of standard pay names hours already inside the day: it needs the hours worked that date, in the same import or already saved, and is refused with more hours than those. A default-csv file holds one row per hire and date, so it cannot carry such a row. It needs the client to have pay items switched on, and the default-csv template has the 'pay_item' column only while a client in the account's hires has.")
 	cmd.Flags().String("account", "", "The account the timesheets are imported for: a worker, a staffing agency or a company the user belongs to. Rows are matched only against the hires this account can see. Required for the generic schemas; schemas built for a single integration ignore it.")
 	cmd.Flags().Bool("write", false, "Whether to write the timesheets. With false, the call is a dry run: it checks every row as a real call would and returns the result of each row in 'rows', without writing or queueing anything. A dry run checks at most 5,000 rows, and a request can hold one dry run. The default-csv schema checks every row during the request on a write too, so it refuses a file of more than 5,000 rows or 5 MB, and a request can hold one default-csv call, dry run or write. A roar-json dry run needs permission to see all hires in each of your companies. Defaults to true.")
 	cmd.Flags().Bool("draft", false, "Whether the payment requests the import creates are saved as drafts, for the uploader to edit and send, instead of issued. Only a worker or a staffing agency can ask for drafts: a company account fails validation, because companies cannot see or send drafts, and its payment requests are always issued. Ignored by schemas built for a single integration. Defaults to false.")
@@ -21884,6 +22322,10 @@ func newTrustedContactsListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetStringSlice("statuses")
 				vars["statuses"] = v
 			}
+			if cmd.Flags().Changed("addable-as-candidate") {
+				v, _ := cmd.Flags().GetBool("addable-as-candidate")
+				vars["addableAsCandidate"] = v
+			}
 			if cmd.Flags().Changed("origin") {
 				v, _ := cmd.Flags().GetString("origin")
 				vars["origin"] = v
@@ -22034,6 +22476,7 @@ func newTrustedContactsListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states.")
 	cmd.Flags().String("invited-by-users", "", "Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company. (JSON for InvitedByInput, e.g. {\"includeAutomation\":false,\"users\":[\"<id>\"]})")
 	cmd.Flags().StringSlice("statuses", nil, "Supply a list of statuses to filter workers by. [INVITED, ACTIVE, DECLINED, APPLIED, BLOCKED]")
+	cmd.Flags().Bool("addable-as-candidate", false, "Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never signed in.")
 	cmd.Flags().String("origin", "", "Filter the contacts by their origin. Have they been added or invited. [INVITED, ADDED]")
 	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. [HAS_OWNERSHIP, NO_OWNERSHIP]")
 	cmd.Flags().String("managed-status", "", "Filter contacts by their managed status (worker, staffing agency, or unmanaged). [STAFFING_AGENCY, WORKER, UNMANAGED]")
@@ -24070,7 +24513,7 @@ var webhooksUpdateColumns = []output.Column{
 func newWebhooksUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
-		Short:   "Update a webhook.",
+		Short:   "Update a webhook. A webhook authenticates with a secret, which signs each payload, or with OAuth ('clientId', 'clientUrl' and the client secret). Leave out 'clientId' to keep the current authentication method and its stored credentials. To switch to OAuth, send 'clientId', 'clientUrl' and the client secret in 'secret'. To switch from OAuth to a secret, send 'clientId: null' and the new secret in 'secret'.",
 		Example: "  # Using a JSON input file:\n  worksome webhooks update --input payload.json\n\n  # Using flags:\n  worksome webhooks update --id \\\"value\\\" --title \\\"value\\\" --description \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"clientId\": \"...\",\n    \"clientUrl\": \"...\",\n    \"description\": \"...\",\n    \"id\": \"<id>\",\n    \"isActive\": false,\n    \"secret\": \"...\",\n    \"subscribedEvents\": [\n      \"CONTRACT_ACCEPTED\"\n    ],\n    \"title\": \"...\",\n    \"url\": \"...\"\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -24161,10 +24604,10 @@ func newWebhooksUpdateCmd() *cobra.Command {
 	cmd.Flags().String("title", "", "The title of the webhook.")
 	cmd.Flags().String("description", "", "The description of the webhook.")
 	cmd.Flags().String("url", "", "The URL of the webhook.")
-	cmd.Flags().String("secret", "", "The secret of the webhook. If using OAuth this is the client secret. If you are not updating the secret, set it to null.")
+	cmd.Flags().String("secret", "", "The secret of the webhook. If using OAuth this is the client secret. If you are not updating the secret, set it to null. The secret is required when an OAuth webhook changes 'url' or 'clientUrl', and when a webhook switches between a secret and OAuth.")
 	cmd.Flags().Bool("is-active", false, "Whether the webhook is active or not.")
-	cmd.Flags().String("client-id", "", "The client ID of the webhook, when using OAuth.")
-	cmd.Flags().String("client-url", "", "The client URL of the webhook, when using OAuth.")
+	cmd.Flags().String("client-id", "", "The client ID of the webhook, when using OAuth. Leave it out to keep the current authentication method. Set it to null to switch from OAuth to a secret.")
+	cmd.Flags().String("client-url", "", "The client URL of the webhook, when using OAuth. An OAuth webhook cannot set it to null. Leave it out to keep the stored value.")
 	return cmd
 }
 
@@ -24355,7 +24798,7 @@ func NewWorkerCmd() *cobra.Command {
 func newWorkerGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <id>",
-		Short:   "Get a specific worker.",
+		Short:   "Get a specific worker. Null when the worker does not exist, and also when the worker is not on the marketplace and none of the accounts the viewer is a team member of works with them. An account works with the worker when it is the worker, or has a trusted contact link, hire, bid, job candidacy, staffing agency link or employment with the worker. A company also works with the worker when it shares trusted contacts with another division of its organisation that has a trusted contact link with the worker. A team membership counts whatever its team status, including invited. A division the viewer reaches only through a team membership of its organisation does not count.",
 		Example: "  worksome worker get <id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -25359,7 +25802,7 @@ func NewWorksomeIntelligenceConsentCmd() *cobra.Command {
 func newWorksomeIntelligenceConsentUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
-		Short:   "Update consent to use Worksome Intelligence for the current user.",
+		Short:   "Update consent to use Worksome Intelligence for the current user. Only the user can change it: the mutation is refused while Worksome staff impersonate the user.",
 		Example: "  # Using a JSON input file:\n  worksome worksome-intelligence-consent update --input payload.json\n\n  # Using flags:\n  worksome worksome-intelligence-consent update --consent \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"consent\": false\n  }",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format

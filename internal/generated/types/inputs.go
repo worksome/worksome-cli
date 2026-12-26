@@ -3,7 +3,7 @@ package types
 
 // AcceptBidInput — The input used for hiring.
 type AcceptBidInput struct {
-	// The ID of the bid which the hire should be based on.
+	// The ID of the bid which the hire should be based on. The hire is made in the job's currency, so a bid in another currency is refused.
 	Bid string `json:"bid"`
 	// The ID of the person in the company which is responsible for the contact. If not supplied, the currently authenticated user will be used.
 	ContactPerson *string `json:"contactPerson,omitempty"`
@@ -47,8 +47,6 @@ type AcceptBidInput struct {
 	ClosingMessage *string `json:"closingMessage,omitempty"`
 	// Attached documents.
 	Attachments []string `json:"attachments,omitempty"`
-	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. A pay item with no price there either is refused. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
-	PayItems []PayItemAssignmentInput `json:"payItems,omitempty"`
 	// An identifier associated with the hire from an external system.
 	ExternalIdentifier *string `json:"externalIdentifier,omitempty"`
 }
@@ -233,10 +231,12 @@ type CancelHireInput struct {
 
 // ChangeEmailInput — The details required for changing the email.
 type ChangeEmailInput struct {
-	// The ID of the user whose email address should be updated. If this is 'null' or excluded, the currently authenticated user's email will be changed.
-	User *string `json:"user,omitempty"`
 	// The new email for the user.
 	Email string `json:"email"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // CheckCustomFieldDocumentInput — The file to check.
@@ -285,6 +285,14 @@ type CompanyOrderByClauseInput struct {
 	Field *CompanyOrderByColumn `json:"field,omitempty"`
 	// The order to sort a list of companies by.
 	Order *SortOrder `json:"order,omitempty"`
+}
+
+// ConversationOrderByClauseInput — **Experimental.** An input for ordering conversations.
+type ConversationOrderByClauseInput struct {
+	// The field to order by.
+	Field ConversationOrderByColumn `json:"field"`
+	// The direction to order by.
+	Order SortOrder `json:"order"`
 }
 
 // CreateApprovalInput — The input for creating a new approval flow. After creating the approval, use 'createApprovalRule' to add conditions and then 'createApprover' to assign user groups who will review matching items. Alternatively, use 'createWorkflow' to create the entire approval flow (root, rules, and approvers) in a single operation.
@@ -401,7 +409,7 @@ type CreateCustomFieldInput struct {
 type CreateCustomTimesheetInput struct {
 	// The schema for the data format of the submitted timesheet data. Contact Worksome to obtain information on supported schemas.
 	Schema string `json:"schema"`
-	// The custom data for the timesheet.
+	// The custom data for the timesheet. In the default-json schema a row replaces the hire's earlier row with the same 'externalId' and 'reportedDate'. To move hours within one week, send the old date with 0 hours in the same submission. To move them to another week, send the old date with 0 hours first. When they are the only payable hours of their week or payment request, and the new date is not part of it, contact Worksome Support to move them instead. A payable default-json row with hours is refused when the hire already has payable hours with its 'externalId' on another date, unless the submission also replaces a saved row that has payable hours and that 'externalId': on the row's own date, on another date of the same week with a payable row, or in another week with payable hours. So give separate work its own 'externalId'. A default-json row can also have a 'payItem', and in default-csv a 'pay_item' column, with the name of a pay item, compared without regard to case. It is matched among the pay items a timesheet line of the hire can carry on the row's date. A row with a pay item applies to hourly contracts only, must be payable, and is refused when no pay item, or more than one, has that name. A row for a pay item that is paid on top of standard pay names hours already inside the day: it needs the hours worked that date, in the same import or already saved, and is refused with more hours than those. A default-csv file holds one row per hire and date, so it cannot carry such a row. It needs the client to have pay items switched on, and the default-csv template has the 'pay_item' column only while a client in the account's hires has.
 	Data string `json:"data"`
 	// The account the timesheets are imported for: a worker, a staffing agency or a company the user belongs to. Rows are matched only against the hires this account can see. Required for the generic schemas; schemas built for a single integration ignore it.
 	Account *string `json:"account,omitempty"`
@@ -453,7 +461,7 @@ type CreateExportInput struct {
 type CreateJobCandidateInput struct {
 	// The job for which the candidates are for.
 	Job string `json:"job"`
-	// The workers that should be candidates for the specified job.
+	// The workers that should be candidates for the specified job. Each worker must be a trusted contact of the job's company, or of a division that shares trusted contacts with it.
 	Workers []string `json:"workers"`
 	// The sourcing channel that the candidates are from.
 	SourcingChannel SourcingChannel `json:"sourcingChannel"`
@@ -479,6 +487,16 @@ type CreateJobShareInput struct {
 	Job string `json:"job"`
 	// The accounts to share the job with.
 	Accounts []string `json:"accounts"`
+}
+
+// CreateMessageInput — **Experimental.** The input used for sending a message in a conversation.
+type CreateMessageInput struct {
+	// The conversation to send the message in.
+	Conversation string `json:"conversation"`
+	// The account to send the message from. It must be one of the viewer's accounts and take part in the conversation.
+	Account string `json:"account"`
+	// The text of the message, at most 10,000 characters. HTML is not allowed.
+	Body string `json:"body"`
 }
 
 // CreateMilestoneInput — The input for creating a milestone.
@@ -517,6 +535,8 @@ type CreateNoteInput struct {
 type CreatePasswordInput struct {
 	// The password which will be set on the user.
 	Password string `json:"password"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // CreatePayItemInput — **Experimental.** The input for creating a pay item.
@@ -527,7 +547,11 @@ type CreatePayItemInput struct {
 	Name string `json:"name"`
 	// How the pay item's price is worked out.
 	Basis PayItemBasis `json:"basis"`
-	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones.
+	// Whether the pay item's price is the whole pay for its hours or days ('FULL_RATE'), or is paid on top of the contract's rate ('PREMIUM'). 'FULL_RATE' is accepted only for a percentage pay item that applies to the contract's rate, and for a per-unit pay item priced per hour, day, week or month.
+	PaysAs PayItemPaysAs `json:"paysAs"`
+	// What kind of pay the pay item is, such as overtime. A label only: it never changes an amount.
+	Category *PayItemCategory `json:"category,omitempty"`
+	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones. 'LUMP_SUM' is not accepted.
 	Unit *PayItemUnit `json:"unit,omitempty"`
 	// The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.
 	UnitLabel *string `json:"unitLabel,omitempty"`
@@ -537,7 +561,7 @@ type CreatePayItemInput struct {
 	Price *float64 `json:"price,omitempty"`
 	// The starting percentage of a percentage pay item, above 0: 20 is 20%. Leave out to set it later. Must be absent for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
-	// The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
+	// The pay item, in the same catalogue, whose price on a contract this percentage pay item applies to: a flat or per-unit pay item, or a percentage pay item that pays at its full rate. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
 	RelativeTo *string `json:"relativeTo,omitempty"`
 	// The date the starting price takes effect. Defaults to today, and cannot be in the past.
 	EffectiveAt *string `json:"effectiveAt,omitempty"`
@@ -561,9 +585,9 @@ type CreatePaymentRequestInput struct {
 	ExpenseReports []string `json:"expenseReports,omitempty"`
 	// The rate for the payment request.
 	Rate *float64 `json:"rate,omitempty"`
-	// The billable time for the payment request. Pay item charge lines are added to the total on top of it.
+	// The billable time for the payment request. When no timesheet is linked, it is all the time worked, including the time of the pay items that pay at their full rate ('FULL_RATE'): that time is paid at those items' prices and not again at the rate, so the standard time is 'billableTime' less their quantities. Other pay item charge lines are added to the total on top of it.
 	BillableTime *float64 `json:"billableTime,omitempty"`
-	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.
+	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. The payment request's total adds its pay items to it; 'lines' shows how the total is made up.
 	BillableTotal *float64 `json:"billableTotal,omitempty"`
 	// Comments related to the payment request.
 	Comments string `json:"comments"`
@@ -571,7 +595,7 @@ type CreatePaymentRequestInput struct {
 	TaxLines []TaxLineInput `json:"taxLines,omitempty"`
 	// The timesheet to link to the payment request.
 	Timesheet *string `json:"timesheet,omitempty"`
-	// **Experimental.** The pay items to charge a quantity of. Pay items that a line of the linked timesheet can carry are charged from the timesheet's lines, so they are refused when a timesheet is linked. A percentage pay item takes a quantity in its base's unit, never a price: each percentage item's quantity is at most its base's quantity on its own, which is 'billableTime' for the contract's rate and the linked pay item's quantity otherwise. Several percentage items can cover the same hours. Refused while pay items are not available to you.
+	// **Experimental.** The pay items to charge a quantity of. Pay items that a line of the linked timesheet can carry are charged from the timesheet's lines, so they are refused when a timesheet is linked. A percentage pay item takes a quantity in its base's unit, never a price: each percentage item's quantity is at most its base's quantity on its own, which is 'billableTime' for the contract's rate and the linked pay item's quantity otherwise. Several percentage items can cover the same hours. Without a linked timesheet, the quantities of the pay items that pay at their full rate ('FULL_RATE') together are at most 'billableTime', and so is each pay item paid on top ('PREMIUM') that is priced per hour, day or week of the contract. Refused while pay items are not available to you.
 	PayItems []PaymentRequestPayItemInput `json:"payItems,omitempty"`
 }
 
@@ -629,6 +653,10 @@ type CreateRecruiterCandidateInput struct {
 type CreateSmsMultiFactorInput struct {
 	// An optional name for the SMS multi-factor authentication implementation.
 	Name *string `json:"name,omitempty"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // CreateSupplierCandidateInput — The details for adding a supplier candidate.
@@ -685,6 +713,10 @@ type CreateTimesheetInput struct {
 type CreateTotpMultiFactorInput struct {
 	// An optional name for the TOTP multi-factor authentication implementation.
 	Name *string `json:"name,omitempty"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // CreateTrustedContactInput — The details for adding & inviting a trusted contact.
@@ -1061,7 +1093,7 @@ type EmploymentsOrderByClauseInput struct {
 type EndJobInput struct {
 	// The ID of the job.
 	Id string `json:"id"`
-	// The ID of the account performing the action.
+	// The ID of the company that owns the job, which performs the action.
 	AccountId string `json:"accountId"`
 }
 
@@ -1069,7 +1101,7 @@ type EndJobInput struct {
 type EndJobsInput struct {
 	// The IDs of the jobs to end.
 	JobIds []string `json:"jobIds"`
-	// The ID of the account performing the action.
+	// The ID of the company performing the action. A job of another company is skipped.
 	AccountId string `json:"accountId"`
 }
 
@@ -1107,7 +1139,7 @@ type ForwardCandidateInput struct {
 	Bid *string `json:"bid,omitempty"`
 	// The MSP markup fee to apply on top of the worker rate.
 	Fee FeeInput `json:"fee"`
-	// **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is the bid's price plus the markup. A pay item left out takes no markup. Must leave out percentage pay items.
+	// **Experimental.** What the client pays for each pay item of the source candidate's bid. The client's price of a flat or per-unit pay item is the bid's price plus the markup, and one left out takes no markup. For a percentage pay item the client pays the same amount as the worker by default, or the percentage of its own rate with 'clientBilling: MARKUP'.
 	PayItemMarkups []PayItemMarkupInput `json:"payItemMarkups,omitempty"`
 	// An optional brief describing the candidate.
 	Brief *string `json:"brief,omitempty"`
@@ -1145,8 +1177,10 @@ type GenericComplianceInput struct {
 	Name ComplianceName `json:"name"`
 	// The raw form data for the compliance, as a JSON-encoded object. File references inside it ('file_id', 'file_ids' and '*_file_id(s)' keys) take 'File' global IDs of files that belong to the acting account.
 	Data map[string]any `json:"data"`
-	// The hire the compliance belongs to. Required for hire-scoped compliances, such as 'NL_SUPPLIER_EMPLOYMENT_CONFIRMATION', and rejected for the others. You must be the hire's party that the compliance is for.
+	// The hire the compliance belongs to. Required for hire-scoped compliances, such as 'NL_SUPPLIER_EMPLOYMENT_CONFIRMATION', and rejected for the others. You must be the hire's party that the compliance is for. A value that is not a 'Hire' global ID is refused with a validation error.
 	HireId *string `json:"hireId,omitempty"`
+	// **Experimental.** Your account the compliance belongs to, for compliances that are not hire-scoped. When omitted, the one account where you have a team role that uses the compliance is chosen; divisions you reach only through an organisation are never chosen. Required when more than one of those accounts uses the compliance. A value that is not the global ID of a worker, company, staffing agency, organisation or partner is refused with a validation error; it is never treated as omitted. Saving needs the 'edit-account-setup' permission on the account; 'NL_G_ACCOUNT' holds payout details, so only the account owner or a team admin may save it. Rejected for hire-scoped compliances.
+	Account *string `json:"account,omitempty"`
 }
 
 // HireHistoryFilterInput — Trusted contact hire history filter input.
@@ -1197,7 +1231,7 @@ type HireInput struct {
 	Owners []string `json:"owners,omitempty"`
 	// The description for the hire. If not provided and a job is provided, the job description will be used. This description is used on the draft contract.
 	HireDescription *string `json:"hireDescription,omitempty"`
-	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. A pay item with no price there either is refused. Requires 'job'. Only pay items the job can offer are accepted ('Job.offerablePayItems'), except percentage pay items, which are not accepted yet.
+	// **Experimental.** The pay items selected on the contract, each with its price. Leave out a price to take the job's price for the pay item, or else its current price. A pay item with no price there either is refused. With a 'job', only pay items the job can offer are accepted ('Job.offerablePayItems'). Without one, only the active pay items of the hiring company and its settings organization in the contract's currency, which is the company's currency, are accepted.
 	PayItems []PayItemAssignmentInput `json:"payItems,omitempty"`
 }
 
@@ -1349,7 +1383,11 @@ type NewJobPayItemInput struct {
 	Name string `json:"name"`
 	// How the pay item's price is worked out. A new percentage pay item applies to the contract's rate.
 	Basis PayItemBasis `json:"basis"`
-	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones.
+	// Whether the pay item's price is the whole pay for its hours or days ('FULL_RATE'), or is paid on top of the contract's rate ('PREMIUM'). A new pay item without it is refused. 'FULL_RATE' is accepted only for a percentage pay item, and for a per-unit pay item priced per hour, day, week or month.
+	PaysAs *PayItemPaysAs `json:"paysAs,omitempty"`
+	// What kind of pay the pay item is, such as overtime. A label only: it never changes an amount.
+	Category *PayItemCategory `json:"category,omitempty"`
+	// The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat and percentage ones. 'LUMP_SUM' is not accepted.
 	Unit *PayItemUnit `json:"unit,omitempty"`
 	// The name of the unit, such as 1,000 words. Required when the unit is 'OTHER', and must be absent otherwise.
 	UnitLabel *string `json:"unitLabel,omitempty"`
@@ -1395,14 +1433,16 @@ type PayItemAssignmentInput struct {
 	Percentage *float64 `json:"percentage,omitempty"`
 }
 
-// PayItemMarkupInput — **Experimental.** The MSP markup on a pay item of a bid presented to the client.
+// PayItemMarkupInput — **Experimental.** What the client pays for a pay item of a bid presented to it. A flat or per-unit pay item takes a markup, 'amount' with 'basis'. A percentage pay item takes 'clientBilling' instead.
 type PayItemMarkupInput struct {
-	// The ID of the pay item, one of the source candidate's bid's flat or per-unit pay items. A percentage pay item takes no markup: the client pays the worker's percentage, so it is refused here.
+	// The ID of the pay item, one of the pay items of the source candidate's bid that the job still offers.
 	PayItem string `json:"payItem"`
-	// The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not cents), or a fraction of the bid's price (0.125 is 12.5%).
-	Amount float64 `json:"amount"`
-	// Whether the markup is an amount added to the bid's price or a percentage of it.
-	Basis PayItemMarkupBasis `json:"basis"`
+	// The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not cents), or a fraction of the bid's price (0.125 is 12.5%). Required for a flat or per-unit pay item, and must be absent for a percentage pay item.
+	Amount *float64 `json:"amount,omitempty"`
+	// Whether the markup is an amount added to the bid's price or a percentage of it. Required with 'amount'.
+	Basis *PayItemMarkupBasis `json:"basis,omitempty"`
+	// What the client pays for a percentage pay item. Must be absent for a flat or per-unit pay item.
+	ClientBilling *PayItemClientBilling `json:"clientBilling,omitempty"`
 }
 
 // PaymentRequestOrderByClauseInput — Payment request sorting clause input.
@@ -1423,9 +1463,9 @@ type PaymentRequestPayItemInput struct {
 
 // PitchedPayItemInput — **Experimental.** A candidate's price or percentage for a pay item of the job, on a submission of candidates.
 type PitchedPayItemInput struct {
-	// The ID of the pay item, one of the job's 'pitchPayItems'.
+	// The ID of the pay item, one of the job's 'pitchPayItems'. For a candidate the MSP has presented to the client, one of the pay items the candidate was presented with.
 	PayItem string `json:"payItem"`
-	// The candidate's price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not cents). Required for those, and must be absent for percentage pay items.
+	// The candidate's price of a flat or per-unit pay item, in the job's currency and in major units (such as dollars, not cents). Required for those, and must be absent for percentage pay items. For a candidate the MSP has presented to the client, the currency is the presented bid's.
 	Price *float64 `json:"price,omitempty"`
 	// The candidate's percentage of a percentage pay item, above 0: 20 is 20%. Required for those, and must be absent for flat and per-unit pay items.
 	Percentage *float64 `json:"percentage,omitempty"`
@@ -1523,6 +1563,10 @@ type RemoveJobShareInput struct {
 type RemoveMultiFactorInput struct {
 	// The ID of the multi-factor authentication implementation to remove.
 	Id string `json:"id"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // RemoveOnboardingDocumentsInput — The input used to remove onboarding documents.
@@ -1757,7 +1801,7 @@ type SubmitJobCandidateInput struct {
 	Rate float64 `json:"rate"`
 	// The rate type of the rate.
 	RateType RateType `json:"rateType"`
-	// The supplier's referral fee for the candidate. It is added on top of the rate and paid to the supplier as a separate fee, for managed and referred submissions alike. The basis must be the unit of the rate type, for example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected. When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is rejected. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it.
+	// The supplier's referral fee for the candidate. It is added on top of the rate and paid to the supplier as a separate fee, for managed and referred submissions alike. The basis must be the unit of the rate type, for example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected. When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is rejected, except the presented fee of a candidate the MSP has presented to the client. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it, except a presented one, which cannot change.
 	Fee *FeeInput `json:"fee,omitempty"`
 	// The date from which the candidate is available.
 	AvailableFrom *string `json:"availableFrom,omitempty"`
@@ -1769,7 +1813,7 @@ type SubmitJobCandidateInput struct {
 	Files []string `json:"files,omitempty"`
 	// Whether the candidate is submitted as managed or referred. Only used when the client allows mixed submission types, where it is required. Otherwise it comes from the supplier's settings.
 	SubmissionType *CandidateSubmissionType `json:"submissionType,omitempty"`
-	// **Experimental.** The candidate's price or percentage for each pay item of the job that a submission must price ('Job.pitchPayItems'): a percentage for a percentage pay item, a price for any other. Required, with every one of them, when the job has any.
+	// **Experimental.** The candidate's price or percentage for each pay item of the job that a submission must price ('Job.pitchPayItems'): a percentage for a percentage pay item, a price for any other. Required, with every one of them, when the job has any. For a candidate the MSP has presented to the client, leave it out to keep the presented prices, or send exactly those.
 	PayItems []PitchedPayItemInput `json:"payItems,omitempty"`
 }
 
@@ -1929,6 +1973,22 @@ type UpdateCompanyRecruiterInput struct {
 	MaxCandidateSubmissions *int `json:"maxCandidateSubmissions,omitempty"`
 	// The custom fields for the company recruiter.
 	CustomFieldValues []CustomFieldTypeValueInput `json:"customFieldValues,omitempty"`
+}
+
+// UpdateCompanySupplierInput — The full set of finance rules for one client relationship.
+type UpdateCompanySupplierInput struct {
+	// The client relationship to change.
+	Id string `json:"id"`
+	// Whether new supplier hires for this client copy the client's payment terms.
+	PaymentTermsFollowsClient bool `json:"paymentTermsFollowsClient"`
+	// Whether the supplier's self-billing invoices for this client are batched on the client's cadence. Refused when the supplier invoices work in completed periods, unless it is already on.
+	InvoiceBatchingCadenceFollowsClient bool `json:"invoiceBatchingCadenceFollowsClient"`
+	// Whether the supplier's automatic approval before batch invoicing approves this client's payment requests only when the client approves automatically too.
+	AutoApprovalFollowsClient bool `json:"autoApprovalFollowsClient"`
+	// Whether payment requests on supplier hires for this client follow the client's payment request period rule instead of the supplier's.
+	PaymentRequestPeriodFollowsClient bool `json:"paymentRequestPeriodFollowsClient"`
+	// Who is emailed the client's invoices. 'CLIENT' and 'BOTH' are refused while the client has no accounting email.
+	InvoiceDelivery InvoiceDelivery `json:"invoiceDelivery"`
 }
 
 // UpdateCompanySupplierOwnersInput — The full set of owner assignments for one client relationship.
@@ -2145,6 +2205,8 @@ type UpdatePasswordInput struct {
 	Password string `json:"password"`
 	// The confirmation of the password for the user.
 	PasswordConfirmation string `json:"passwordConfirmation"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // UpdatePaymentRequestInput — The input used for updating a payment request.
@@ -2159,15 +2221,15 @@ type UpdatePaymentRequestInput struct {
 	ExpenseReports []string `json:"expenseReports,omitempty"`
 	// The rate for the payment request.
 	Rate *float64 `json:"rate,omitempty"`
-	// The billable time for the payment request. Pay item charge lines are added to the total on top of it.
+	// The billable time for the payment request. When no timesheet is linked, it is all the time worked, including the time of the pay items that pay at their full rate ('FULL_RATE'): that time is paid at those items' prices and not again at the rate, so the standard time is 'billableTime' less their quantities. Other pay item charge lines are added to the total on top of it.
 	BillableTime *float64 `json:"billableTime,omitempty"`
-	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. Pay item charge lines are added to the total on top of it.
+	// The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the standard amount only. The payment request's total adds its pay items to it; 'lines' shows how the total is made up.
 	BillableTotal *float64 `json:"billableTotal,omitempty"`
 	// Comments related to the payment request.
 	Comments *string `json:"comments,omitempty"`
 	// A list of tax lines.
 	TaxLines []TaxLineInput `json:"taxLines,omitempty"`
-	// The timesheet to link to the payment request.
+	// The timesheet to link to the payment request. When the payment request has no timesheet yet and has time on pay items that pay at their full rate ('FULL_RATE'), send 'billableTime' too: with a timesheet it is the standard time only, without the time of those pay items.
 	Timesheet *string `json:"timesheet,omitempty"`
 	// The purchase order number for the payment request.
 	PurchaseOrderNumber *string `json:"purchaseOrderNumber,omitempty"`
@@ -2321,13 +2383,13 @@ type UpdateWebhookInput struct {
 	Description *string `json:"description,omitempty"`
 	// The URL of the webhook.
 	Url string `json:"url"`
-	// The secret of the webhook. If using OAuth this is the client secret. If you are not updating the secret, set it to null.
+	// The secret of the webhook. If using OAuth this is the client secret. If you are not updating the secret, set it to null. The secret is required when an OAuth webhook changes 'url' or 'clientUrl', and when a webhook switches between a secret and OAuth.
 	Secret *string `json:"secret,omitempty"`
 	// Whether the webhook is active or not.
 	IsActive *bool `json:"isActive,omitempty"`
-	// The client ID of the webhook, when using OAuth.
+	// The client ID of the webhook, when using OAuth. Leave it out to keep the current authentication method. Set it to null to switch from OAuth to a secret.
 	ClientId *string `json:"clientId,omitempty"`
-	// The client URL of the webhook, when using OAuth.
+	// The client URL of the webhook, when using OAuth. An OAuth webhook cannot set it to null. Leave it out to keep the stored value.
 	ClientUrl *string `json:"clientUrl,omitempty"`
 	// The event types that this webhook should be subscribed to. If null, the subscribed events will not be changed. If an empty array, the webhook will not receive any events.
 	SubscribedEvents []WebhookEventType `json:"subscribedEvents,omitempty"`
@@ -2469,6 +2531,10 @@ type VerifySmsMultiFactorInput struct {
 	Id string `json:"id"`
 	// The current SMS authentication code to verify the implementation with.
 	Code string `json:"code"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // VerifyTotpMultiFactorInput — An input for verifying a newly-created TOTP multi-factor authentication implementation.
@@ -2477,6 +2543,10 @@ type VerifyTotpMultiFactorInput struct {
 	Id string `json:"id"`
 	// The current TOTP authentication code to verify the implementation with.
 	Code string `json:"code"`
+	// The user's current password. Required when the user has a password.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	// A code from the user's multi-factor authentication. Required when the user has multi-factor authentication. When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+	MultiFactorCode *string `json:"multiFactorCode,omitempty"`
 }
 
 // WithdrawForwardedCandidateInput — The details for withdrawing a forwarded candidate.

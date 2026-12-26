@@ -8,6 +8,8 @@ The input used for hiring.
 input AcceptBidInput {
   """
   The ID of the bid which the hire should be based on.
+  
+  The hire is made in the job's currency, so a bid in another currency is refused.
   """
   bid: ID!
   """
@@ -126,15 +128,6 @@ input AcceptBidInput {
   """
   attachments: [ID!]
   """
-  **Experimental.** The pay items selected on the contract, each with its price. Leave out a
-  price to take the job's price for the pay item, or else its current price. A pay item with
-  no price there either is refused.
-  
-  Only pay items the job can offer are accepted (`Job.offerablePayItems`),
-  except percentage pay items, which are not accepted yet.
-  """
-  payItems: [PayItemAssignmentInput!]
-  """
   An identifier associated with the hire from an external system.
   """
   externalIdentifier: String
@@ -234,7 +227,6 @@ type Address {
     The locale to use for a given language (e.g., 'en', 'da', etc.).
     """
     locale: String = "en"
-
     """
     Whether to return the address with line breaks or as a single line.
     """
@@ -829,6 +821,13 @@ type AssignedPayItem {
   """
   basis: PayItemBasis!
   """
+  **Experimental.** Whether the pay item's price is the whole pay for its hours or days (`FULL_RATE`), or is
+  paid on top of the contract's rate (`PREMIUM`). On one date of a timesheet, `FULL_RATE` lines and lines
+  without a pay item together are at most the day's total, and so are the lines of each `PREMIUM` pay item on
+  their own.
+  """
+  paysAs: PayItemPaysAs!
+  """
   The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
   """
   unit: PayItemUnit
@@ -841,8 +840,9 @@ type AssignedPayItem {
   """
   currency: Currency
   """
-  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
-  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  The pay item whose price on the same contract a percentage pay item applies to: a flat or per-unit pay
+  item, or a percentage pay item that pays at its full rate. Absent when it applies to the contract's rate,
+  and for flat and per-unit pay items.
   """
   relativeTo: AssignedPayItem
   """
@@ -1085,12 +1085,10 @@ type Batch {
     batches only; other batch types ignore it.
     """
     status: [BatchItemStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 15
-
     """
     The offset from which items are returned.
     """
@@ -1383,6 +1381,7 @@ type Bid {
   files: [File!]!
   """
   The fees associated with this bid.
+  Empty for viewers other than the company and the supplier of the bid.
   """
   fees: [Fee!]!
   """
@@ -1516,15 +1515,19 @@ type BusinessEntity {
   """
   companyName: String
   """
-  The company number for the business entity.
+  The company number for the business entity. Null for viewers the tax number is hidden from, except, for a
+  company, its suppliers and staffing agencies.
   """
   companyNumber: String
   """
-  The tax number for the business entity.
+  The tax number for the business entity. Null for viewers other than the owning account's owner and team
+  members, the compliance managers its compliance is shown to, the parties to an invoice when read as that
+  invoice's payee and, for an employer of record's primary entity, the companies hiring through its employments.
   """
   taxNumber: String
   """
-  The national identifier for the business entity (e.g. Canadian SIN).
+  The national identifier for the business entity (e.g. Canadian SIN). Null for viewers other than the owning
+  account's users and the compliance managers its compliance is shown to.
   """
   nationalIdentifier: String
   """
@@ -1675,15 +1678,18 @@ The details required for changing the email.
 """
 input ChangeEmailInput {
   """
-  The ID of the user whose email address should be updated.
-  
-  If this is `null` or excluded, the currently authenticated user's email will be changed.
-  """
-  user: ID
-  """
   The new email for the user.
   """
   email: String!
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 The file to check.
@@ -2160,9 +2166,9 @@ type Client {
   """
   invitedAt: Date!
   """
-  The unique invite token used to accept invites from clients.
+  The unique invite token used to accept invites from clients. Only the worker can read it; other viewers get `null`.
   """
-  token: String!
+  token: String
   """
   The origin of the contact.
   """
@@ -2202,8 +2208,29 @@ type Client {
   hasWorkerEditableCustomFields: Boolean!
   """
   The custom field values for the client relationship.
+  The worker sees the values of fields visible to workers. The staffing agency managing the worker also sees the
+  values of internal fields that accept staffing agency input.
   """
   customFieldValues: [CustomFieldValue!]!
+}
+"""
+**Experimental.** What the worker is paid and the client pays for a pay item. The prices are per unit of the pay
+item, or for a percentage pay item per unit of what its percentage is taken of, in the bid's currency and in major
+units (such as dollars, not cents).
+"""
+type ClientPayItemPrice {
+  """
+  The pay item.
+  """
+  payItem: AssignedPayItem!
+  """
+  The worker's price. Absent when the bid sets no price for the pay item, or for what its percentage is taken of.
+  """
+  workerPrice: DecimalTwo
+  """
+  The client's price, with the markup. Absent when there is no price to work it out from.
+  """
+  clientPrice: DecimalTwo
 }
 """
 **Experimental.** A supplier's relation with one client company.
@@ -2430,12 +2457,10 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     The rate type of the unsaved job.
     """
     rateType: RateType!
-
     """
     The date to resolve the band on. Defaults to today.
     """
     date: Date
-
     """
     The custom field values of the unsaved job.
     """
@@ -2449,7 +2474,6 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2463,7 +2487,6 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2478,19 +2501,16 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Search users by name or email.
     """
     search: String
-
     """
     Limit results to users whose team role grants the given permission key
     (e.g. "manage-compliance-tracker"). Owners are included only when the
     owner role grants the permission.
     """
     permission: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2504,7 +2524,6 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2518,7 +2537,6 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2532,7 +2550,6 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2706,6 +2723,7 @@ type CompanyRecruiter {
   company: Company!
   """
   The tags applied to the relationship.
+  Empty for the staffing agency, because the tags belong to the company.
   """
   tags: [Tag!]!
   """
@@ -2714,6 +2732,8 @@ type CompanyRecruiter {
   externalIdentifier: String
   """
   The custom field values for the company recruiter.
+  The company sees every value. The staffing agency sees only the values of fields it may fill in: fields visible
+  to workers, and internal fields that accept staffing agency input.
   """
   customFieldValues: [CustomFieldValue!]!
   """
@@ -2725,7 +2745,6 @@ type CompanyRecruiter {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2769,7 +2788,6 @@ type CompanyRecruiter {
     subset is returned.
     """
     names: [ComplianceName!]
-
     """
     Read strategy for `applicable` / `completed`. Defaults to live
     computation. Pass `true` to read the persisted status row with a
@@ -2787,7 +2805,6 @@ type CompanyRecruiter {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -2868,6 +2885,11 @@ type CompanySupplier implements Ownable & ClientRelation {
   """
   viewerCanManageOwners: Boolean!
   """
+  **Experimental.** Whether the viewer may change the finance rules of this client relationship with
+  `updateCompanySupplier`: the account owner or an admin on the supplier company.
+  """
+  viewerCanUpdate: Boolean!
+  """
   The custom field values the supplier stores about this client relationship.
   
   Only readable by the supplier that owns the fields; empty for the client.
@@ -2885,6 +2907,12 @@ type CompanySupplier implements Ownable & ClientRelation {
   Whether supplier self-bills for this client batch on the end client's cadence.
   """
   invoiceBatchingCadenceFollowsClient: Boolean!
+  """
+  **Experimental.** Whether the supplier's automatic approval before batch invoicing approves this client's
+  payment requests only when the client approves automatically too. Only readable by the supplier; null for the
+  client.
+  """
+  autoApprovalFollowsClient: Boolean
   """
   Who is emailed the client-side invoices of supplier hires for this client. Only applies when the
   supplier is a company; always MSP otherwise.
@@ -2924,7 +2952,6 @@ type CompanySupplier implements Ownable & ClientRelation {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -3847,6 +3874,8 @@ type Contract {
   endDate: Date
   """
   The address location associated to the contract.
+  
+  The worker, and a staffing agency or company that manages the worker, see the address before a change to an offer while the change waits for the client's approval.
   """
   location: Address
   """
@@ -3865,6 +3894,7 @@ type Contract {
   The payment amount per specified rate type.
   Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner,
   such as the end client of a supplier hire.
+  On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
   """
   rate: Float
   """
@@ -3884,6 +3914,7 @@ type Contract {
   external systems: download the document and store it in your own system.
   
   Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner.
+  On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
   """
   pdfUrl: URL
   """
@@ -3923,6 +3954,8 @@ type Contract {
   workerSignature: String
   """
   The job for which the contract is for.
+  
+  The worker, and a staffing agency or company that manages the worker, see the job values before a change to an offer while the change waits for the client's approval.
   """
   job: Job!
   """
@@ -3939,7 +3972,9 @@ type Contract {
   """
   companyContact: User
   """
-  The business entity associated with the contract.
+  The worker's business entity on the contract.
+  Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner.
+  On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
   """
   businessEntity: BusinessEntity
   """
@@ -3948,10 +3983,16 @@ type Contract {
   companyName: String
   """
   The company location associated with the contract.
+  
+  The worker, and a staffing agency or company that manages the worker, see the address before a change to an offer while the change waits for the client's approval.
   """
   companyLocation: Address
   """
   The files attached to the contract (e.g. SOW, NDA, supporting documents).
+  Empty for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner.
+  On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
+  
+  The worker, and a staffing agency or company that manages the worker, see the files before a change to an offer while the change waits for the client's approval.
   """
   files: [File!]!
   """
@@ -4012,9 +4053,11 @@ type Contract {
   request with the given quantities, so a form can show the limit the payment request will be held to.
   
   Each percentage item's quantity is at most its base's quantity on its own: the
-  `billableTime` for an item on the contract's rate, and the quantity given for the pay item, or
-  the payable time the timesheet's lines carry of it, for an item on a pay item. An item on a base
-  with no quantity is locked at 1.
+  `billableTime` for an item on the contract's rate, with a timesheet plus the time of its `FULL_RATE`
+  items, and the quantity given for the pay item, or the payable time the timesheet's lines carry of it,
+  for an item on a pay item. Without a timesheet, a `FULL_RATE` percentage item takes its time from the
+  `billableTime`, so its limit is what the other `FULL_RATE` quantities leave of it. With a timesheet on a
+  weekly contract its limit is 0. An item on a base with no quantity is locked at 1.
   
   Readable by those who can read payItems. Anyone else reads an empty list.
   """
@@ -4023,18 +4066,53 @@ type Contract {
     The billable time of the payment request, in the contract's rate type. Absent counts as 0.
     """
     billableTime: DecimalTwo
-
     """
     A Worksome timesheet of this contract's hire the payment request is linked to. A timesheet of
     another hire is ignored.
     """
     timesheet: ID
-
     """
     The quantities entered for the payment request's pay items.
     """
     payItems: [PaymentRequestPayItemInput!]! = []
   ): [PaymentRequestPayItemLimit!]!
+  """
+  **Experimental.** What a payment request under this contract would charge for each pay item if it was
+  saved now, so a form can show the total before the payment request is saved: the pay items on the
+  timesheet's lines in the period, and the quantities entered for other pay items.
+  
+  The time of a `FULL_RATE` pay item is paid at the pay item's price, so it is not also paid at the
+  contract's rate. A `PREMIUM` pay item is paid on top. A pay item the contract has no price for is left
+  out: a payment request with it is refused. On the client's contract of a mirror hire, a percentage pay
+  item is left out too, because the client's payment request is copied from the supplier's.
+  
+  Readable by those who can read payItems and create payment requests on the hire: the worker, or the
+  supplier that manages the worker. Anyone else reads an empty list.
+  """
+  paymentRequestPayItemCharges(
+    """
+    The first day of the payment request. The contract must be the one in force on it.
+    """
+    startDate: Date!
+    """
+    The last day of the payment request.
+    """
+    endDate: Date!
+    """
+    A Worksome timesheet of this contract's hire the payment request is linked to. A timesheet of
+    another hire is ignored.
+    """
+    timesheet: ID
+    """
+    The payment request being edited. It keeps the pay items of its timesheet after the client switches
+    pay items off. A payment request of another hire is ignored.
+    """
+    paymentRequest: ID
+    """
+    The quantities entered for the payment request's pay items.
+    """
+    payItems: [PaymentRequestPayItemInput!]! = []
+  ): [PaymentRequestPayItemCharge!]!
   """
   The latest milestone details at the time of creation of the contract.
   """
@@ -4043,7 +4121,6 @@ type Contract {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -4250,12 +4327,18 @@ type Conversation implements HasURL {
   subject: String!
   """
   The job that the conversation is related to.
+  
+  The worker, and a staffing agency or company that manages the worker, see the job values before a change to an offer while the change waits for the client's approval.
   """
   job: Job
   """
   The latest message sent in the conversation.
   """
   latestMessage: Message
+  """
+  **Experimental.** The date and time of the last message in the conversation. Null when it has none.
+  """
+  lastMessageAt: DateTime
   """
   The URL for the conversation.
   """
@@ -4291,7 +4374,6 @@ type Conversation implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -4305,17 +4387,41 @@ type Conversation implements HasURL {
     The account types to filter participants by.
     """
     accountTypes: [AccountType!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
     page: Int
   ): ParticipantPaginator!
+}
+"""
+**Experimental.** An input for ordering conversations.
+"""
+input ConversationOrderByClauseInput {
+  """
+  The field to order by.
+  """
+  field: ConversationOrderByColumn!
+  """
+  The direction to order by.
+  """
+  order: SortOrder!
+}
+"""
+**Experimental.** The columns that the conversations list can be ordered by.
+"""
+enum ConversationOrderByColumn {
+  """
+  The date and time that the conversation was created.
+  """
+  CREATED_AT
+  """
+  The date and time of the last message. Conversations without one come last in `DESC` order.
+  """
+  LAST_MESSAGE_AT
 }
 """
 A paginated list of Conversation items.
@@ -5607,7 +5713,7 @@ input CreateCustomTimesheetInput {
   """
   schema: String!
   """
-  The custom data for the timesheet.
+  The custom data for the timesheet. In the default-json schema a row replaces the hire's earlier row with the same `externalId` and `reportedDate`. To move hours within one week, send the old date with 0 hours in the same submission. To move them to another week, send the old date with 0 hours first. When they are the only payable hours of their week or payment request, and the new date is not part of it, contact Worksome Support to move them instead. A payable default-json row with hours is refused when the hire already has payable hours with its `externalId` on another date, unless the submission also replaces a saved row that has payable hours and that `externalId`: on the row's own date, on another date of the same week with a payable row, or in another week with payable hours. So give separate work its own `externalId`. A default-json row can also have a `payItem`, and in default-csv a `pay_item` column, with the name of a pay item, compared without regard to case. It is matched among the pay items a timesheet line of the hire can carry on the row's date. A row with a pay item applies to hourly contracts only, must be payable, and is refused when no pay item, or more than one, has that name. A row for a pay item that is paid on top of standard pay names hours already inside the day: it needs the hours worked that date, in the same import or already saved, and is refused with more hours than those. A default-csv file holds one row per hire and date, so it cannot carry such a row. It needs the client to have pay items switched on, and the default-csv template has the `pay_item` column only while a client in the account's hires has.
   """
   data: String!
   """
@@ -5717,6 +5823,8 @@ input CreateJobCandidateInput {
   job: ID!
   """
   The workers that should be candidates for the specified job.
+  
+  Each worker must be a trusted contact of the job's company, or of a division that shares trusted contacts with it.
   """
   workers: [ID!]!
   """
@@ -5766,6 +5874,23 @@ input CreateJobShareInput {
   The accounts to share the job with.
   """
   accounts: [ID!]!
+}
+"""
+**Experimental.** The input used for sending a message in a conversation.
+"""
+input CreateMessageInput {
+  """
+  The conversation to send the message in.
+  """
+  conversation: ID!
+  """
+  The account to send the message from. It must be one of the viewer's accounts and take part in the conversation.
+  """
+  account: ID!
+  """
+  The text of the message, at most 10,000 characters. HTML is not allowed.
+  """
+  body: String!
 }
 """
 The input for creating a milestone.
@@ -5830,6 +5955,11 @@ input CreatePasswordInput {
   The password which will be set on the user.
   """
   password: String!
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 **Experimental.** The input for creating a pay item.
@@ -5848,8 +5978,18 @@ input CreatePayItemInput {
   """
   basis: PayItemBasis!
   """
+  Whether the pay item's price is the whole pay for its hours or days (`FULL_RATE`), or is paid on top of
+  the contract's rate (`PREMIUM`). `FULL_RATE` is accepted only for a percentage pay item that applies to
+  the contract's rate, and for a per-unit pay item priced per hour, day, week or month.
+  """
+  paysAs: PayItemPaysAs!
+  """
+  What kind of pay the pay item is, such as overtime. A label only: it never changes an amount.
+  """
+  category: PayItemCategory
+  """
   The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
-  and percentage ones.
+  and percentage ones. `LUMP_SUM` is not accepted.
   """
   unit: PayItemUnit
   """
@@ -5872,8 +6012,9 @@ input CreatePayItemInput {
   """
   percentage: Percentage
   """
-  The flat or per-unit pay item, in the same catalogue, whose price on a contract this percentage pay item
-  applies to. Leave out to apply it to the contract's rate. Must be absent for flat and per-unit pay items.
+  The pay item, in the same catalogue, whose price on a contract this percentage pay item applies to: a
+  flat or per-unit pay item, or a percentage pay item that pays at its full rate. Leave out to apply it to
+  the contract's rate. Must be absent for flat and per-unit pay items.
   """
   relativeTo: ID
   """
@@ -5918,12 +6059,16 @@ input CreatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
+  The billable time for the payment request. When no timesheet is linked, it is all the time worked, including
+  the time of the pay items that pay at their full rate (`FULL_RATE`): that time is paid at those items' prices
+  and not again at the rate, so the standard time is `billableTime` less their quantities. Other pay item
+  charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
   The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
-  standard amount only. Pay item charge lines are added to the total on top of it.
+  standard amount only. The payment request's total adds its pay items to it; `lines` shows how the total is
+  made up.
   """
   billableTotal: Float
   """
@@ -5944,6 +6089,9 @@ input CreatePaymentRequestInput {
   A percentage pay item takes a quantity in its base's unit, never a price: each percentage item's
   quantity is at most its base's quantity on its own, which is `billableTime` for the contract's rate
   and the linked pay item's quantity otherwise. Several percentage items can cover the same hours.
+  Without a linked timesheet, the quantities of the pay items that pay at their full rate (`FULL_RATE`)
+  together are at most `billableTime`, and so is each pay item paid on top (`PREMIUM`) that is priced per
+  hour, day or week of the contract.
   Refused while pay items are not available to you.
   """
   payItems: [PaymentRequestPayItemInput!]
@@ -6050,6 +6198,15 @@ input CreateSmsMultiFactorInput {
   An optional name for the SMS multi-factor authentication implementation.
   """
   name: String
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 The details for adding a supplier candidate.
@@ -6154,6 +6311,15 @@ input CreateTotpMultiFactorInput {
   An optional name for the TOTP multi-factor authentication implementation.
   """
   name: String
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 The details for adding & inviting a trusted contact.
@@ -6958,6 +7124,10 @@ enum CustomTimesheetRejectionReason {
   """
   DUPLICATE_ROW
   """
+  The hire already has hours with the same externalId on another date, so writing the row could bill them twice. The row's `date` is the other date, and its `message` says how to move the hours.
+  """
+  EXTERNAL_ID_ON_OTHER_DATE
+  """
   The hire already has hours registered on the reportedDate, and this import only adds hours.
   """
   HOURS_ALREADY_REGISTERED
@@ -6994,7 +7164,7 @@ enum CustomTimesheetRejectionReason {
   """
   ROAR_MULTIPLE_ACTIVE_HIRES
   """
-  The timesheet is, or will be, blocked (WIP corrected, not payroll, already blocked, or already has a payment request), so no new or changed hours on it are billed until someone reviews it.
+  The timesheet is, or will be, blocked (by Worksome staff, WIP corrected, not payroll, already blocked, or already has a payment request), so no new or changed hours on it are billed until someone reviews it.
   """
   TIMESHEET_BLOCKED
   """
@@ -7009,6 +7179,10 @@ enum CustomTimesheetRejectionReason {
   The row's hire requires a timesheet line custom field that an import cannot fill: a multi-select or file-upload field, or a field without a slug, which has no template column. None of the hire's rows can be imported. The row's `customField` names the field.
   """
   REQUIRED_FIELD_CANNOT_BE_IMPORTED
+  """
+  The row's pay item cannot be used: pay items are not switched on, the hire's contract is not hourly or has no pay item of that name that a timesheet line can carry on the reportedDate, several pay items have that name, the row is not payable, or the date's hours do not fit: a date with hours only for pay items that are paid on top of standard pay, or such a pay item with more hours than the hours worked that day.
+  """
+  INVALID_PAY_ITEM
 }
 """
 The result of one submitted timesheet row.
@@ -7876,7 +8050,6 @@ type Employment {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -7890,7 +8063,6 @@ type Employment {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -8076,7 +8248,7 @@ input EndJobInput {
   """
   id: ID!
   """
-  The ID of the account performing the action.
+  The ID of the company that owns the job, which performs the action.
   """
   accountId: ID!
 }
@@ -8102,7 +8274,7 @@ input EndJobsInput {
   """
   jobIds: [ID!]!
   """
-  The ID of the account performing the action.
+  The ID of the company performing the action. A job of another company is skipped.
   """
   accountId: ID!
 }
@@ -8340,7 +8512,6 @@ type Expense {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -8396,7 +8567,6 @@ type ExpenseReport {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -8716,8 +8886,10 @@ input ForwardCandidateInput {
   """
   fee: FeeInput!
   """
-  **Experimental.** The MSP markup on each pay item of the source candidate's bid: the client's price is
-  the bid's price plus the markup. A pay item left out takes no markup. Must leave out percentage pay items.
+  **Experimental.** What the client pays for each pay item of the source candidate's bid. The client's price of a
+  flat or per-unit pay item is the bid's price plus the markup, and one left out takes no markup. For a percentage
+  pay item the client pays the same amount as the worker by default, or the percentage of its own rate with
+  `clientBilling: MARKUP`.
   """
   payItemMarkups: [PayItemMarkupInput!]
   """
@@ -8828,9 +9000,23 @@ input GenericComplianceInput {
   """
   The hire the compliance belongs to. Required for hire-scoped compliances,
   such as `NL_SUPPLIER_EMPLOYMENT_CONFIRMATION`, and rejected for the others.
-  You must be the hire's party that the compliance is for.
+  You must be the hire's party that the compliance is for. A value that is
+  not a `Hire` global ID is refused with a validation error.
   """
   hireId: ID
+  """
+  **Experimental.** Your account the compliance belongs to, for compliances
+  that are not hire-scoped. When omitted, the one account where you have a
+  team role that uses the compliance is chosen; divisions you reach only
+  through an organisation are never chosen. Required when more than one of
+  those accounts uses the compliance. A value that is not the global ID of
+  a worker, company, staffing agency, organisation or partner is refused
+  with a validation error; it is never treated as omitted. Saving needs the
+  `edit-account-setup` permission on the account; `NL_G_ACCOUNT` holds
+  payout details, so only the account owner or a team admin may save it.
+  Rejected for hire-scoped compliances.
+  """
+  account: ID
 }
 """
 An interface requiring company-specific fields.
@@ -8857,7 +9043,6 @@ interface HasCustomFields {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -8942,11 +9127,22 @@ type Hire implements Ownable {
   The latest contract could for example be a draft, if one of the parties wanted to make changes to the currently
   active contract. see `hire.activeContract` for the current active one.
   
-  The worker, and a staffing agency managing the worker, do not see a draft while the client's
-  approval is pending; they get the active contract instead, or the draft when the hire has no
-  active contract yet.
+  The worker, and a staffing agency or MSP company managing the worker, do not see a draft while the
+  client's approval is pending; they get the active contract instead, or the draft as it was before the
+  change when the hire has no active contract yet.
   """
-  latestContract: Contract!
+  latestContract: Contract! @deprecated(reason: "Use `latestVisibleContract`. It is null instead of a draft that waits for the client's approval.")
+  """
+  The latest contract that the viewer can see, not necessarily the active one.
+  
+  The latest contract can be a draft, if one of the parties wants to change the active contract.
+  See `activeContract` for the contract in effect.
+  
+  The worker, and a staffing agency or company that manages the worker, do not see a draft while
+  the client's approval is pending. They get the active contract instead, or null when the hire
+  has no active contract yet.
+  """
+  latestVisibleContract: Contract
   """
   The currently active contract.
   
@@ -8956,7 +9152,7 @@ type Hire implements Ownable {
   """
   The draft contract, if there is one waiting for the other party to accept.
   
-  Null for the worker, and for a staffing agency managing the worker, while the client's
+  Null for the worker, and for a staffing agency or MSP company managing the worker, while the client's
   approval is pending.
   """
   draftContract: Contract
@@ -9022,10 +9218,14 @@ type Hire implements Ownable {
   company: Company!
   """
   The job that the hire is on.
+  
+  The worker, and a staffing agency or company that manages the worker, see the job values before a change to an offer while the change waits for the client's approval.
   """
   job: Job!
   """
   The title of the hire. Once the hire has been accepted, a changed title shows here when the updated contract takes effect.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   title: String
   """
@@ -9131,10 +9331,14 @@ type Hire implements Ownable {
   updatedAt: DateTime!
   """
   The date that the hire started.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   startDate: Date
   """
   The date that the hire ended.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   endDate: Date
   """
@@ -9163,15 +9367,21 @@ type Hire implements Ownable {
   recruiterOwnershipDaysLeft: Int
   """
   The currency of the hire.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   currency: String!
   """
   The rate for the hire.
   On a supplier hire, null for viewers other than its company, staffing agency, supplier and worker, such as the end client.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   rate: Float
   """
   The rate type for the hire.
+  
+  The worker, and a staffing agency or company that manages the worker, see the value before a change to an offer while the change waits for the client's approval.
   """
   rateType: String
   """
@@ -9193,13 +9403,25 @@ type Hire implements Ownable {
   """
   purchaseOrderNumber: String
   """
-  Compliance rows for this hire. Pass `names` to filter.
+  Compliance rows for this hire, including those that do not apply to it.
+  
+  Pass `applicable: true, completed: false` to get only what is missing.
   """
   compliances(
     """
-    Compliance names to filter by. Omit for all that apply to a hire.
+    Compliance names to filter by. Omit for every compliance a hire can have.
     """
     names: [ComplianceName!]
+    """
+    **Experimental.** Only compliances that apply to this hire (`true`) or that do not (`false`).
+    """
+    applicable: Boolean
+    """
+    **Experimental.** Only compliances that are completed (`true`) or that are not (`false`).
+    
+    A compliance that does not apply is usually not completed either, so combine it with `applicable: true`.
+    """
+    completed: Boolean
   ): [Compliance!]!
   """
   Whether the staffing agency (recruiter or company-as-supplier) manages workers on this hire.
@@ -9262,8 +9484,18 @@ type Hire implements Ownable {
   hasEmployment: Boolean!
   """
   If there is a draft contract for the hire.
+  
+  By default this is also true for a draft that `draftContract` hides from the authenticated
+  user. Pass `visibleToViewer: true` to leave out those drafts.
   """
-  hasDraftContract: Boolean!
+  hasDraftContract(
+    """
+    Only count a draft that the authenticated user can see. The answer is then false for the
+    worker, and for the supplier managing the worker, while the client's approval is pending,
+    as `draftContract` is null. Defaults to false.
+    """
+    visibleToViewer: Boolean! = false
+  ): Boolean!
   """
   If the hire triggers approval
   """
@@ -9298,7 +9530,8 @@ type Hire implements Ownable {
   """
   viewerCanManageOwners: Boolean!
   """
-  Whether the viewer may read this hire's compliance and gates. False for an agency that only referred the worker.
+  Whether the viewer may read this hire's compliance and gates. False for an agency that only referred the worker,
+  and for the worker of a cancelled hire.
   """
   viewerCanViewCompliance: Boolean!
   """
@@ -9370,8 +9603,9 @@ type Hire implements Ownable {
   """
   Whether the given account may open the form to create a payment request now; unlike `viewerCanCreatePaymentRequest`, it skips compliance and team permission checks.
   True for the worker, or a staffing agency that manages the worker, while the hire is accepted and its conversation
-  is open. False for an agency that only referred the worker, and for an account the viewer does not belong to. It
-  stays true while compliance checks block submission, since the form lists what is outstanding.
+  is open. False for an agency that only referred the worker, for the worker on a client hire that a supplier hire
+  mirrors, and for an account the viewer does not belong to. It stays true while compliance checks block submission,
+  since the form lists what is outstanding.
   """
   viewerCanOpenPaymentRequestForm(
     """
@@ -9403,12 +9637,10 @@ type Hire implements Ownable {
     A status to filter on to only see contracts with a specific or multiple specific statuses.
     """
     statuses: [ContractStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -9422,17 +9654,14 @@ type Hire implements Ownable {
     Only show payment requests that have the specified statuses.
     """
     statuses: [PaymentRequestStatus!]
-
     """
     Only show payment requests that have the specified worker statuses.
     """
     workerStatuses: [PaymentRequestWorkerStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -9446,21 +9675,22 @@ type Hire implements Ownable {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
     page: Int
   ): MilestonePaginator!
   """
-  The approvals on a hire.
+  The approval flows that requested approval of this hire, a change to its contract or its classification.
+  Each flow is listed once.
+  
+  Only flows whose request the authenticated user may read, as in the `approvalApprovables` query.
   """
   approvals(
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -9628,8 +9858,9 @@ input HireInput {
   price to take the job's price for the pay item, or else its current price. A pay item with
   no price there either is refused.
   
-  Requires `job`. Only pay items the job can offer are accepted (`Job.offerablePayItems`),
-  except percentage pay items, which are not accepted yet.
+  With a `job`, only pay items the job can offer are accepted (`Job.offerablePayItems`).
+  Without one, only the active pay items of the hiring company and its settings organization
+  in the contract's currency, which is the company's currency, are accepted.
   """
   payItems: [PayItemAssignmentInput!]
 }
@@ -9950,8 +10181,10 @@ type Invoice {
   A signed URL to download the PDF of the invoice or credit note. It is `null` when no PDF exists for the invoice.
   
   The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in
-  external systems: download the document and store it in your own system. Only parties to the invoice get a URL,
-  the same as in the `invoices` query. Other viewers get `null`.
+  external systems: download the document and store it in your own system.
+  
+  The document shows the invoice totals, so only viewers who can see `grossAmount` get a URL. Other viewers, such as
+  a supplier that is not the payee of a client invoice, get `null`.
   """
   pdfUrl: URL
   """
@@ -9962,8 +10195,10 @@ type Invoice {
   invoice as delivered while this is `null`.
   
   The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in
-  external systems: download the document and store it in your own system. Only parties to the invoice get a URL,
-  the same as in the `invoices` query. Other viewers get `null`.
+  external systems: download the document and store it in your own system.
+  
+  The document shows the invoice totals, so only viewers who can see `grossAmount` get a URL. Other viewers, such as
+  a supplier that is not the payee of a client invoice, get `null`.
   """
   xmlUrl: URL
   """
@@ -9972,20 +10207,32 @@ type Invoice {
   currency: Currency!
   """
   The total amount including taxes etc.
+  
+  Null unless the invoice bills one of your companies, or one of your accounts is its payer or payee. For example, a
+  supplier that is not the payee of a client invoice gets null.
   """
-  grossAmount: Float!
+  grossAmount: Float
   """
   The total amount due on invoice minus credited amounts including taxes etc.
+  
+  Null unless the invoice bills one of your companies, or one of your accounts is its payer or payee. For example, a
+  supplier that is not the payee of a client invoice gets null.
   """
-  grossOpenAmount: Float!
+  grossOpenAmount: Float
   """
   The total amount of taxes to be paid.
+  
+  Null unless the invoice bills one of your companies, or one of your accounts is its payer or payee. For example, a
+  supplier that is not the payee of a client invoice gets null.
   """
-  taxAmount: Float!
+  taxAmount: Float
   """
   The total amount without taxes.
+  
+  Null unless the invoice bills one of your companies, or one of your accounts is its payer or payee. For example, a
+  supplier that is not the payee of a client invoice gets null.
   """
-  netAmount: Float!
+  netAmount: Float
   """
   The date that the invoice was marked paid by Worksome.
   
@@ -9995,8 +10242,11 @@ type Invoice {
   markedPaidAt: Date
   """
   The date that the invoice should be paid by.
+  
+  It is `null` when no due date is set, for example while a new invoice is still being processed by the accounting
+  system.
   """
-  dueDate: Date!
+  dueDate: Date
   """
   The company that the invoice is for.
   """
@@ -10006,7 +10256,7 @@ type Invoice {
   """
   payerBusinessEntity: BusinessEntity
   """
-  The payee business entity on the invoice.
+  The payee business entity on the invoice. Its tax number is shown to the parties to the invoice.
   """
   payeeBusinessEntity: BusinessEntity
   """
@@ -10073,7 +10323,6 @@ type Invoice {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10166,10 +10415,16 @@ type InvoiceRow {
   paymentRequest: PaymentRequest
   """
   The worker that is linked to this row.
+  
+  Null for viewers other than the invoiced company and the client and supplier company of the row's payment
+  request.
   """
   worker: Worker
   """
   A custom text which will be shown on the invoice PDF.
+  
+  Null for viewers other than the invoiced company and the client and supplier company of the row's payment
+  request.
   """
   customText: String
 }
@@ -10533,6 +10788,13 @@ type Job implements HasURL {
   """
   isForMarketplace: Boolean!
   """
+  **Experimental.** Whether the job is published but no supplier can see it yet: it is not shared with a
+  staffing agency or a company acting as a supplier, and is not on the marketplace, while its company shares
+  jobs with suppliers. A share with a trusted contact does not count. Always false for a company without
+  suppliers that does not act as a supplier itself.
+  """
+  isAwaitingShare: Boolean!
+  """
   The date a supplier last submitted a candidate to this job.
   """
   lastCandidateSubmittedAt: Date
@@ -10584,15 +10846,18 @@ type Job implements HasURL {
   """
   endClient: Company
   """
-  **Experimental.** The pay items this job offers.
+  **Experimental.** The pay items this job offers, with their prices.
   
   Readable only by the client company owning the job, and by the MSP managing it; on
-  an MSP's copy, only by that MSP. Anyone else reads an empty list.
+  an MSP's copy, only by that MSP. On a client's own job, also by a staffing agency with
+  an active share of the job, which reads the job's rate there. Anyone else reads an empty list.
   """
   payItems: [PayItemAssignment!]!
   """
   **Experimental.** The pay items this job can offer. On an MSP's copy of a client job,
-  these are the client's, and the list is empty once the client job is deleted.
+  these are the client's. The list is empty once the client job is deleted, and holds only the pay
+  items the copy already has once the client stops sharing the job with the MSP. It is also empty
+  while the client has pay items switched off.
   
   Readable only by the client company owning the job, and by the MSP managing it; on
   an MSP's copy, only by that MSP. Anyone else reads an empty list.
@@ -10600,11 +10865,10 @@ type Job implements HasURL {
   offerablePayItems: [PayItem!]!
   """
   **Experimental.** The pay items a submission of candidates to this job must price, one price per
-  candidate for each, beside the rate: those of an MSP's copy of a client job, or, for a company
-  supplier with its own copy of the client job, those of the client job. Without the job's prices.
+  candidate for each, beside the rate: the pay items the job offers, whoever submits. An MSP's copy
+  of a client job in another currency than the client job takes none. Without the job's prices.
   
-  Readable only by a supplier with an active share of the job. Anyone else, and a supplier whose
-  submissions carry no pay items, reads an empty list.
+  Readable only by a supplier with an active share of the job. Anyone else reads an empty list.
   """
   pitchPayItems: [AssignedPayItem!]!
   """
@@ -10623,20 +10887,17 @@ type Job implements HasURL {
     The date to look up the band on. Defaults to today. Not used with `cached: true`.
     """
     date: Date
-
     """
     Look up the band with these custom field values instead of the job's saved ones.
     Not used with `cached: true`.
     """
     customFieldValues: [CustomFieldTypeValueInput!]
-
     """
     Return the band saved on the job instead of today's band. For a job derived from a
     source job, this is the source job's band. Returns `NO_RATE_CARD` when the job has
     no saved band.
     """
     cached: Boolean = false
-
     """
     Look up the band for this rate type instead of the job's saved one. Not used with
     `cached: true`.
@@ -10651,7 +10912,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10665,7 +10925,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10679,7 +10938,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10693,7 +10951,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10707,7 +10964,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10721,17 +10977,14 @@ type Job implements HasURL {
     Specify which account types the job of shares should be filtered on.
     """
     accountTypes: [AccountType!]
-
     """
     Indicates either to return active or inactive job shares.
     """
     isActive: Boolean
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10746,7 +10999,6 @@ type Job implements HasURL {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -10913,6 +11165,25 @@ type JobCandidate {
   different agency than the one that originally submitted them.
   """
   sourceAgencyName: String
+  """
+  **Experimental.** The price per unit of each pay item of the candidate's bid, for the worker and for the
+  client, if the candidate was presented to the client with the given markup. Nothing is saved.
+  
+  Readable by those who can present the candidate to the client. Anyone else reads an empty list, as does
+  everyone for a candidate on a job that is not an MSP's copy of a client's job. A pay item the job no longer
+  offers is left out, as it is when the candidate is presented.
+  """
+  clientPayItemPrices(
+    """
+    The markup on the rate, as in `forwardCandidate`. A percentage pay item that the client pays as a
+    percentage of its own rate is priced from the rate with this markup.
+    """
+    fee: FeeInput!
+    """
+    What the client pays for each pay item, as in `forwardCandidate`.
+    """
+    payItemMarkups: [PayItemMarkupInput!]! = []
+  ): [ClientPayItemPrice!]!
 }
 """
 An enum representing the step a JobCandidate is at in the hiring process
@@ -11806,6 +12077,24 @@ type Message implements HasURL {
   """
   author: User
   """
+  **Experimental.** The account that the message was sent from, such as the company or the worker.
+  """
+  account: Account
+  """
+  **Experimental.** What the message is about. Use it to tell text messages from events such as a closed conversation.
+  """
+  type: MessageType!
+  """
+  **Experimental.** The files attached to the message.
+  
+  Empty when the viewer cannot read the conversation. Files attached to a bid are on the bid, not on the message.
+  """
+  files: [File!]!
+  """
+  **Experimental.** The date and time that the message was sent.
+  """
+  createdAt: DateTime
+  """
   The URL for the message.
   """
   url: URL!
@@ -11822,6 +12111,43 @@ type MessagePaginator {
   A list of Message items.
   """
   data: [Message!]!
+}
+"""
+**Experimental.** What a message in a conversation is about.
+"""
+enum MessageType {
+  """
+  A text message.
+  """
+  MESSAGE
+  """
+  Files shared in the conversation.
+  """
+  FILES
+  """
+  A bid sent in the conversation.
+  """
+  BID
+  """
+  A payment request sent in the conversation.
+  """
+  PAYMENT_REQUEST
+  """
+  The conversation was started.
+  """
+  CONVERSATION_STARTED
+  """
+  The conversation was closed.
+  """
+  CONVERSATION_CLOSED
+  """
+  The conversation was reopened.
+  """
+  CONVERSATION_REOPENED
+  """
+  Any other event, such as an accepted or changed hire. More specific values may be added later.
+  """
+  OTHER
 }
 """
 A deliverable-based milestone within a hire.
@@ -11862,7 +12188,6 @@ type Milestone {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -11897,7 +12222,6 @@ type MilestoneDetail {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -12096,6 +12420,7 @@ type Mutation {
   ): Batch
   """
   Run an action on a batch.
+  Only `PARTNER_PAYMENT_REQUESTS` batches accept an action. Other batch types are refused with a validation error on `input.batch`.
   """
   runBatchAction(
     """
@@ -12239,6 +12564,22 @@ type Mutation {
     input: InviteCompanyRecruiterInput!
   ): CompanyRecruiter!
   """
+  **Experimental.** Set the finance rules of a client relationship: which of the client's own payment and
+  invoicing settings the supplier's hires for that client follow, and who is emailed the client's invoices.
+  
+  Only the account owner or an admin on the supplier company can do this. Payment requests that are approved but
+  not invoiced yet move to the new invoice cadence; existing hires keep their payment terms.
+  
+  Refused with `REQUESTS_AWAIT_BATCH_INVOICE` when payment requests are waiting for a batch invoice and the new
+  cadence does not batch, because no invoice run would pick them up.
+  """
+  updateCompanySupplier(
+    """
+    The client relationship and its rules.
+    """
+    input: UpdateCompanySupplierInput!
+  ): CompanySupplier!
+  """
   Replace the set of supplier team members assigned to this client relationship.
   
   Only full-access users (account owner or admin) on the supplier account can
@@ -12253,8 +12594,7 @@ type Mutation {
   """
   Submit information for a compliance — e.g. a company reviewing a
   worker, or a worker filling in form data. Set exactly one field on
-  the `input` to choose the action; the acting company/user comes
-  from your authenticated session. Returns the updated `Compliance`.
+  the `input` to choose the action. Returns the updated `Compliance`.
   """
   submitCompliance(
     """
@@ -12380,6 +12720,8 @@ type Mutation {
   ): DocumentCheck!
   """
   Mark an employment as updated.
+  
+  Only a team member of the employment's employer of record can approve its changes.
   """
   approveEmploymentChanges(
     """
@@ -12389,6 +12731,8 @@ type Mutation {
   ): Employment!
   """
   Onboard an employment with optional employment costs.
+  
+  Only a team member of the employment's employer of record can onboard it.
   """
   onboardEmployment(
     """
@@ -12450,6 +12794,10 @@ type Mutation {
   ): Hire!
   """
   Reject a hire.
+  
+  The worker, or the staffing agency managing them, rejects an offered hire
+  that is not yet accepted. A worker cannot reject the client's hire of a
+  supplier mirror.
   """
   rejectHire(
     """
@@ -12491,7 +12839,8 @@ type Mutation {
   Terminate a hire.
   
   Only the hire's company can terminate the hire. Requires the `manage-contracts`
-  team permission on the hire's company.
+  team permission on the hire's company. The hire must be accepted, active and
+  not yet terminated, and today must fall within its active contract.
   """
   terminateHire(
     """
@@ -12504,7 +12853,8 @@ type Mutation {
   
   Only the hire's company can cancel the hire. Requires the `manage-contracts`
   team permission on the hire's company. A worker never cancels a hire;
-  declining an offered hire is `rejectHire`.
+  declining an offered hire is `rejectHire`. A hire with payment requests
+  cannot be canceled.
   """
   cancelHire(
     """
@@ -12516,6 +12866,9 @@ type Mutation {
   Attribute a recruiter to a hire.
   
   Only companies can attribute recruiters to their hires.
+  
+  Requires the `manage-contracts` team permission on the hire's company. A team member
+  without access to all hires of that company can only change the hires they own.
   """
   attributeRecruiterToHire(
     """
@@ -12538,6 +12891,9 @@ type Mutation {
   Remove a recruiter from a hire.
   
   Only companies can remove recruiters from their hires.
+  
+  Requires the `manage-contracts` team permission on the hire's company. A team member
+  without access to all hires of that company can only change the hires they own.
   """
   removeRecruiterFromHire(
     """
@@ -12549,6 +12905,9 @@ type Mutation {
   Share a hire offer with a worker.
   
   Only companies can share hires with workers.
+  
+  Requires the `manage-contracts` team permission on the hire's company. A team member
+  without access to all hires of that company can only change the hires they own.
   """
   shareHire(
     """
@@ -12743,6 +13102,8 @@ type Mutation {
   client's submission limit.
   On an MSP's copy of a client job, a re-submission of a candidate the MSP has presented to the client must
   keep the candidate's rate, rateType, fee and pay item prices; a change is refused with a validation error.
+  Leaving out that candidate's fee and payItems keeps the presented ones, also when the job's pay items or
+  referral fees have changed since.
   Until the client hires the candidate, the MSP can withdraw the candidate from the client, after which the
   prices can change.
   """
@@ -12783,6 +13144,20 @@ type Mutation {
     input: SetLabsFeatureInput!
   ): LabsFeature!
   """
+  **Experimental.** Send a text message in an existing conversation.
+  
+  The other participants are notified as for a message sent in Worksome, which can include an email. A sent message
+  cannot be edited, and sending the same input twice sends two messages. Requires the `participate-dialog` team
+  permission on the sending account, and access to the conversation through that account. A closed conversation, or one
+  whose other party has left Worksome, returns an error and nothing is sent.
+  """
+  createMessage(
+    """
+    The input required to send a message.
+    """
+    input: CreateMessageInput!
+  ): Message!
+  """
   Create one or more milestones.
   """
   createMilestones(
@@ -12811,6 +13186,10 @@ type Mutation {
   ): [Milestone!]!
   """
   Create a new multi-factor authentication implementation.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   createSmsMultiFactor(
     """
@@ -12820,6 +13199,10 @@ type Mutation {
   ): SmsCreateMultiFactorPayload!
   """
   Verify a multi-factor authentication implementation.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   verifySmsMultiFactor(
     """
@@ -12829,6 +13212,10 @@ type Mutation {
   ): SmsMultiFactor
   """
   Create a new multi-factor authentication implementation.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   createTotpMultiFactor(
     """
@@ -12838,6 +13225,10 @@ type Mutation {
   ): TotpCreateMultiFactorPayload!
   """
   Verify a TOTP multi-factor authentication implementation.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. That sign-in may be through a team invitation link only while the user must enrol a factor because their organisation requires multi-factor authentication. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   verifyTotpMultiFactor(
     """
@@ -12847,6 +13238,10 @@ type Mutation {
   ): TotpMultiFactor
   """
   Remove a multi-factor authentication implementation.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   removeMultiFactor(
     """
@@ -12901,8 +13296,10 @@ type Mutation {
   """
   **Experimental.** Add a pay item to an account's catalogue.
   
-  The pay item starts active. Its basis, unit, currency and the pay item it is relative to cannot be
-  changed afterwards: a different one is a new pay item.
+  The pay item starts active. Its basis, how it is paid, unit, currency and the pay item it is relative to
+  cannot be changed afterwards: a different one is a new pay item.
+  
+  Refused with the error `PAY_ITEMS_NOT_ENABLED` while the account has pay items switched off.
   """
   createPayItem(
     """
@@ -12914,6 +13311,8 @@ type Mutation {
   **Experimental.** Give a pay item a new price or percentage from a date.
   
   The previous price is kept, and stays in force until the new one takes effect.
+  
+  Refused with the error `PAY_ITEMS_NOT_ENABLED` while the account has pay items switched off.
   """
   repricePayItem(
     """
@@ -12925,6 +13324,8 @@ type Mutation {
   **Experimental.** Archive a pay item so it can no longer be offered or selected.
   
   Jobs and contracts that already use it keep it.
+  
+  Refused with the error `PAY_ITEMS_NOT_ENABLED` while the account has pay items switched off.
   """
   archivePayItem(
     """
@@ -13293,6 +13694,8 @@ type Mutation {
   ): UserGroup!
   """
   Update consent to use Worksome Intelligence for the current user.
+  
+  Only the user can change it: the mutation is refused while Worksome staff impersonate the user.
   """
   updateWorksomeIntelligenceConsent(
     """
@@ -13302,6 +13705,10 @@ type Mutation {
   ): Boolean!
   """
   Update a user's password.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   updatePassword(
     """
@@ -13314,6 +13721,10 @@ type Mutation {
   
   This operation is only allowed if the user currently does not have a password
   for changing the password see `updatePassword` operation instead.
+  
+  Requires a `multiFactorCode` when the user has multi-factor authentication. A user without it must have signed in, or opened their team invitation link, within the last 10 minutes. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   createPassword(
     """
@@ -13329,6 +13740,10 @@ type Mutation {
   sendVerificationEmail: User!
   """
   Change the email of the currently authenticated user.
+  
+  Requires the user's `currentPassword`, and a `multiFactorCode` when the user has multi-factor authentication. A user with neither must have signed in within the last 10 minutes. When the user must sign in again, the error has `extensions.code` `SIGN_IN_REQUIRED`. When the user signed in through a team invitation link and must create a password first, the error has `extensions.code` `CREATE_PASSWORD_REQUIRED`.
+  
+  Only available to the Worksome web app. Personal access tokens and OAuth tokens are refused.
   """
   changeEmail(
     """
@@ -13353,6 +13768,11 @@ type Mutation {
   ): Webhook!
   """
   Update a webhook.
+  
+  A webhook authenticates with a secret, which signs each payload, or with OAuth (`clientId`, `clientUrl` and the client secret).
+  Leave out `clientId` to keep the current authentication method and its stored credentials.
+  To switch to OAuth, send `clientId`, `clientUrl` and the client secret in `secret`.
+  To switch from OAuth to a secret, send `clientId: null` and the new secret in `secret`.
   """
   updateWebhook(
     """
@@ -13475,8 +13895,18 @@ input NewJobPayItemInput {
   """
   basis: PayItemBasis!
   """
+  Whether the pay item's price is the whole pay for its hours or days (`FULL_RATE`), or is paid on top of
+  the contract's rate (`PREMIUM`). A new pay item without it is refused. `FULL_RATE` is
+  accepted only for a percentage pay item, and for a per-unit pay item priced per hour, day, week or month.
+  """
+  paysAs: PayItemPaysAs
+  """
+  What kind of pay the pay item is, such as overtime. A label only: it never changes an amount.
+  """
+  category: PayItemCategory
+  """
   The unit a per-unit pay item is priced in. Required for per-unit pay items, and must be absent for flat
-  and percentage ones.
+  and percentage ones. `LUMP_SUM` is not accepted.
   """
   unit: PayItemUnit
   """
@@ -13692,7 +14122,6 @@ type Organisation implements Account & HasCompanyInformation {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14026,6 +14455,17 @@ type PayItem {
   """
   basis: PayItemBasis!
   """
+  Whether the pay item's price is the whole pay for its hours or days (`FULL_RATE`), or is paid on top of
+  the contract's rate (`PREMIUM`). It is set when the pay item is created and cannot be changed. A pay item
+  created before the setting existed is `PREMIUM`.
+  """
+  paysAs: PayItemPaysAs!
+  """
+  What kind of pay the pay item is, such as overtime. A label only: it never changes an amount. Absent
+  when none was set.
+  """
+  category: PayItemCategory
+  """
   The unit a per-unit pay item is priced in. Absent for flat and percentage pay items.
   """
   unit: PayItemUnit
@@ -14038,8 +14478,9 @@ type PayItem {
   """
   currency: Currency
   """
-  The flat or per-unit pay item whose price on the same contract a percentage pay item applies to.
-  Absent when it applies to the contract's rate, and for flat and per-unit pay items.
+  The pay item whose price on the same contract a percentage pay item applies to: a flat or per-unit pay
+  item, or a percentage pay item that pays at its full rate. Absent when it applies to the contract's rate,
+  and for flat and per-unit pay items.
   """
   relativeTo: PayItem
   """
@@ -14135,9 +14576,59 @@ enum PayItemBasis {
   """
   PER_UNIT
   """
-  A percentage of the contract rate or of another pay item, paid on top.
+  A percentage of the contract rate or of another pay item.
   """
   PERCENTAGE
+}
+"""
+What kind of pay a pay item is. A label only: it never changes an amount.
+"""
+enum PayItemCategory {
+  """
+  Overtime.
+  """
+  OVERTIME
+  """
+  Irregular hours.
+  """
+  IRREGULAR_HOURS
+  """
+  Weekend work.
+  """
+  WEEKEND
+  """
+  Night work.
+  """
+  NIGHT
+  """
+  Work on a public holiday.
+  """
+  PUBLIC_HOLIDAY
+  """
+  Shift work.
+  """
+  SHIFT
+  """
+  Standby or on-call time.
+  """
+  STANDBY
+  """
+  An allowance, such as travel or dirty work.
+  """
+  ALLOWANCE
+}
+"""
+**Experimental.** What the client pays for a percentage pay item when the worker is supplied through another company.
+"""
+enum PayItemClientBilling {
+  """
+  The same amount per unit as the worker is paid.
+  """
+  PASS_THROUGH
+  """
+  The pay item's percentage of the client's own rate, or of the client's price of the pay item it is relative to.
+  """
+  MARKUP
 }
 """
 **Experimental.** How an MSP markup on a pay item is added to the bid's price.
@@ -14153,23 +14644,28 @@ enum PayItemMarkupBasis {
   PERCENTAGE
 }
 """
-**Experimental.** The MSP markup on a pay item of a bid presented to the client.
+**Experimental.** What the client pays for a pay item of a bid presented to it. A flat or per-unit pay item takes
+a markup, `amount` with `basis`. A percentage pay item takes `clientBilling` instead.
 """
 input PayItemMarkupInput {
   """
-  The ID of the pay item, one of the source candidate's bid's flat or per-unit pay items. A percentage pay
-  item takes no markup: the client pays the worker's percentage, so it is refused here.
+  The ID of the pay item, one of the pay items of the source candidate's bid that the job still offers.
   """
   payItem: ID!
   """
   The markup, read by its basis: an amount in the bid's currency and in major units (such as dollars, not
-  cents), or a fraction of the bid's price (0.125 is 12.5%).
+  cents), or a fraction of the bid's price (0.125 is 12.5%). Required for a flat or per-unit pay item, and
+  must be absent for a percentage pay item.
   """
-  amount: DecimalFour!
+  amount: DecimalFour
   """
-  Whether the markup is an amount added to the bid's price or a percentage of it.
+  Whether the markup is an amount added to the bid's price or a percentage of it. Required with `amount`.
   """
-  basis: PayItemMarkupBasis!
+  basis: PayItemMarkupBasis
+  """
+  What the client pays for a percentage pay item. Must be absent for a flat or per-unit pay item.
+  """
+  clientBilling: PayItemClientBilling
 }
 """
 A paginated list of PayItem items.
@@ -14183,6 +14679,19 @@ type PayItemPaginator {
   A list of PayItem items.
   """
   data: [PayItem!]!
+}
+"""
+What a pay item's price is: the whole pay for its hours or days, or an amount on top.
+"""
+enum PayItemPaysAs {
+  """
+  The price is the whole pay for the pay item's hours or days: 150 on a percentage pay item is 150% of the contract's rate.
+  """
+  FULL_RATE
+  """
+  The price is an amount on top of normal pay: 20 on a percentage pay item is 20% of the contract's rate, or of the price of the pay item it is relative to, on top.
+  """
+  PREMIUM
 }
 """
 **Experimental.** One version of a pay item's price, in force from its effective date
@@ -14217,7 +14726,7 @@ enum PayItemStatus {
   ARCHIVED
 }
 """
-The unit a per-unit pay item is priced in.
+The unit a pay item is priced or charged in.
 """
 enum PayItemUnit {
   """
@@ -14244,6 +14753,10 @@ enum PayItemUnit {
   Per a unit the client names, such as 1,000 words, held in the item's unit label.
   """
   OTHER
+  """
+  A lump sum: what the quantity of a charged flat pay item counts, and that of a percentage of a flat pay item or of a fixed price. No pay item is priced per lump sum.
+  """
+  LUMP_SUM
 }
 """
 A payment request.
@@ -14305,10 +14818,18 @@ type PaymentRequest {
   The quantity of the selected rate type for the payment request.
   
   The rate type can be seen by looking at `PaymentRequest.rateType` and the rate can be seen by looking at `PaymentRequest.rate`.
+  
+  The time on pay items that pay at their full rate (`FULL_RATE`) is not in it, because `PaymentRequest.rate` does not
+  pay that time. `PaymentRequest.lines` shows it.
   """
   rateQuantity: Float!
   """
   The fee for using the Worksome Platform. This will change depending on who is viewing the api.
+  
+  `accountType: COMPANY` is allowed only for the client company and the supplier company of the payment request.
+  `accountType: RECRUITER` is allowed only for these companies and the staffing agency of the payment request.
+  Any viewer of the payment request can use `accountType: WORKER`.
+  For any other viewer the field returns an error, which makes the payment request null.
   """
   serviceAmount(
     """
@@ -14328,13 +14849,17 @@ type PaymentRequest {
   invoice: Invoice
   """
   The total amount excluding taxes.
+  
+  `accountType: COMPANY` is allowed only for the client company and the supplier company of the payment request.
+  `accountType: RECRUITER` is allowed only for these companies and the staffing agency of the payment request.
+  Any viewer of the payment request can use `accountType: WORKER`.
+  For any other viewer the field returns an error, which makes the payment request null.
   """
   netAmount(
     """
     The type of the account that the amount should be viewed as.
     """
     accountType: AccountType!
-
     """
     Which side of the payment request to value the amount from. Defaults to
     the payer (company/client) view; PAYEE returns the supplier-side amount.
@@ -14343,13 +14868,17 @@ type PaymentRequest {
   ): Float!
   """
   The total amount including taxes.
+  
+  `accountType: COMPANY` is allowed only for the client company and the supplier company of the payment request.
+  `accountType: RECRUITER` is allowed only for these companies and the staffing agency of the payment request.
+  Any viewer of the payment request can use `accountType: WORKER`.
+  For any other viewer the field returns an error, which makes the payment request null.
   """
   grossAmount(
     """
     The type of the account that the amount should be viewed as.
     """
     accountType: AccountType!
-
     """
     Which side of the payment request to value the amount from. Defaults to
     the payer (company/client) view; PAYEE returns the supplier-side amount.
@@ -14371,7 +14900,7 @@ type PaymentRequest {
   """
   The total amount excluding fees and expenses, in the payment request's currency and in major units (such as
   dollars, not cents). It includes the payment request's pay item charges, so it is more than the standard
-  amount sent as `billableTotal` when the payment request charges pay items.
+  amount sent as `billableTotal` when the payment request charges pay items. `lines` shows how it is made up.
   """
   billedAmount: Float!
   """
@@ -14492,14 +15021,37 @@ type PaymentRequest {
   isAwaitingClientApproval: Boolean!
   """
   The fees associated with this payment request.
+  Empty for viewers other than the company, the staffing agency and the supplier company of the payment request.
   """
   fees: [Fee!]!
   """
-  **Experimental.** The pay items charged on this payment request, in the order they were added.
+  **Experimental.** The pay items charged on this payment request, in the order they were added, as they
+  were entered: the quantity of each pay item and what it adds. A percentage pay item's price is its
+  percentage of a base amount. `lines` shows how the total is made up.
   
   Readable by everyone who can read the payment request.
   """
   payItems: [PaymentRequestPayItem!]!
+  """
+  **Experimental.** The lines that make up the payment request's total. The amounts add up to
+  `billedAmount` when that total was worked out from the time and the rate. They can differ when only the
+  rate was changed afterwards, or on a daily rate with weekly overtime.
+  
+  - The standard line holds the standard time at the rate: the time worked, less the time of the lines that
+    pay at their full rate and less the overtime. For a payment request on a fixed or monthly rate or entered
+    as an amount it is a quantity of 1 at what the other lines leave of the total.
+  - An overtime line holds the overtime at one hourly rate and rate multiplier, in hours, at that hourly
+    rate times the multiplier. Its amount is the overtime as charged, which can differ from quantity times
+    rate by rounding.
+  - A pay item line holds a pay item as it was charged: its quantity at its price. A percentage pay item's
+    price is its percentage of the base amount the line shows. A line that pays at its full rate takes its
+    time off the standard line; a line paid on top is on the hours of the standard line, or of the pay item
+    it applies to.
+  
+  On a client's copy of a staffing agency's payment request, overtime hours are on the standard line at the
+  client's rate. Readable by everyone who can read the payment request.
+  """
+  lines: [PaymentRequestLine!]!
   """
   The files attached to the payment request.
   
@@ -14510,7 +15062,6 @@ type PaymentRequest {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14524,7 +15075,6 @@ type PaymentRequest {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14538,7 +15088,6 @@ type PaymentRequest {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14552,7 +15101,6 @@ type PaymentRequest {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14560,13 +15108,15 @@ type PaymentRequest {
   ): MilestonePaginator!
   """
   The overtimes for the payment request.
+  
+  Overtime on the timesheet of an MSP's copy of a hire is priced at the supplier rate, so it is left out for the
+  client of that hire unless the viewer's companies also own the copy.
   """
   overtimes(
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -14582,12 +15132,78 @@ type PaymentRequest {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
     page: Int
   ): SupplierInvoicePaginator!
+}
+"""
+**Experimental.** A line of a payment request's total.
+"""
+type PaymentRequestLine {
+  """
+  What the line pays.
+  """
+  type: PaymentRequestLineType!
+  """
+  The pay item a pay item line pays. Absent on the standard and overtime lines.
+  """
+  payItem: AssignedPayItem
+  """
+  How the pay item of a pay item line is paid. The hours or days of a `FULL_RATE` line are on that line only.
+  Those of a `PREMIUM` line are on the standard line as well, or on the line of the pay item it applies to.
+  Absent on the standard and overtime lines.
+  """
+  paysAs: PayItemPaysAs
+  """
+  The quantity on the line, in the line's `unit`.
+  """
+  quantity: Float!
+  """
+  What the quantity counts: `HOUR`, `DAY` or `WEEK` for time, and `LUMP_SUM` for an amount entered as one sum.
+  Absent on a pay item line saved before units were kept on every line.
+  """
+  unit: PayItemUnit
+  """
+  The percentage a percentage pay item's line was priced at: 150 on a `FULL_RATE` line is 150% of `baseAmount`,
+  and 20 on a `PREMIUM` line is 20% of it, on top. Absent on every other line.
+  """
+  percentage: Percentage
+  """
+  The amount the percentage was taken of, in `currency` and in major units (such as dollars, not cents). Absent
+  on a line without a percentage, and on one saved before this amount was kept.
+  """
+  baseAmount: DecimalTwo
+  """
+  The price per unit of the line, in `currency` and in major units (such as dollars, not cents).
+  """
+  rate: DecimalTwo!
+  """
+  The amount of the line, in `currency` and in major units (such as dollars, not cents).
+  """
+  amount: DecimalTwo!
+  """
+  The currency of the line, the payment request's currency.
+  """
+  currency: Currency!
+}
+"""
+**Experimental.** What a line of a payment request pays.
+"""
+enum PaymentRequestLineType {
+  """
+  The standard time at the payment request’s rate: the time worked, less the time of lines that pay at their full rate and less overtime.
+  """
+  STANDARD
+  """
+  The overtime at one hourly rate and rate multiplier.
+  """
+  OVERTIME
+  """
+  A pay item, at its price. A percentage pay item’s price is its percentage of a base amount.
+  """
+  PAY_ITEM
 }
 """
 Payment request sorting clause input.
@@ -14659,7 +15275,10 @@ type PaymentRequestPayItem {
   """
   basis: PayItemBasis!
   """
-  The unit a per-unit pay item was priced in. Absent for flat and percentage pay items.
+  The unit the quantity counts: the unit a per-unit pay item was priced in, `LUMP_SUM` for a flat pay item, and
+  for a percentage pay item the unit of what its percentage was taken of, which is `LUMP_SUM` for a flat pay
+  item or a fixed price. Absent on a flat or percentage line
+  saved before units were kept on every line.
   """
   unit: PayItemUnit
   """
@@ -14667,7 +15286,7 @@ type PaymentRequestPayItem {
   """
   unitLabel: String
   """
-  The quantity charged, in the pay item's unit.
+  The quantity charged, in the line's unit.
   """
   quantity: DecimalTwo!
   """
@@ -14684,6 +15303,27 @@ type PaymentRequestPayItem {
   amount: DecimalTwo!
   """
   The currency of the amounts.
+  """
+  currency: Currency!
+}
+"""
+**Experimental.** What a payment request would charge for a pay item.
+"""
+type PaymentRequestPayItemCharge {
+  """
+  The pay item.
+  """
+  payItem: AssignedPayItem!
+  """
+  The quantity charged, in the pay item's unit.
+  """
+  quantity: DecimalTwo!
+  """
+  The amount charged: the quantity times the price per unit, in major units (such as dollars, not cents).
+  """
+  amount: DecimalTwo!
+  """
+  The currency of the amount, which is the contract's.
   """
   currency: Currency!
 }
@@ -14718,7 +15358,8 @@ type PaymentRequestPayItemLimit {
   """
   The most the pay item can be charged at: its base's quantity, in the pay item's unit. Each percentage
   item on a base can use the whole of it. 0 for a percentage of a flat pay item the payment request does
-  not charge, because it is charged only together with that pay item. Absent for a locked pay item.
+  not charge, because it is charged only together with that pay item. For one that pays at its full rate, what the
+  others leave of the billable time, or absent when a timesheet is linked. Absent for a locked pay item.
   """
   remainingQuantity: DecimalTwo
 }
@@ -14982,12 +15623,14 @@ scalar Percentage
 """
 input PitchedPayItemInput {
   """
-  The ID of the pay item, one of the job's `pitchPayItems`.
+  The ID of the pay item, one of the job's `pitchPayItems`. For a candidate the MSP has presented to the client,
+  one of the pay items the candidate was presented with.
   """
   payItem: ID!
   """
   The candidate's price of a flat or per-unit pay item, in the job's currency and in major units (such as
-  dollars, not cents). Required for those, and must be absent for percentage pay items.
+  dollars, not cents). Required for those, and must be absent for percentage pay items. For a candidate the MSP
+  has presented to the client, the currency is the presented bid's.
   """
   price: DecimalTwo
   """
@@ -15067,6 +15710,7 @@ type Project {
   currency: Currency!
   """
   The creator of the project.
+  Visible only to members of the project's company who may access all projects, and to the project's owners.
   """
   creator: User!
   """
@@ -15075,14 +15719,17 @@ type Project {
   company: Company!
   """
   The total internal budget for the project.
+  Null for viewers other than members of the project's company who may access all projects, and the project's owners.
   """
   internalBudget: Decimal
   """
   The sum of all associated job budgets that have been allocated to the internal budget of the project.
+  Visible only to members of the project's company who may access all projects, and to the project's owners.
   """
   allocatedBudget: Decimal!
   """
   The amount that is spent out of the internal budget for the project. Spent for the project budget is registered when a bill is approved on an associated job.
+  Visible only to members of the project's company who may access all projects, and to the project's owners.
   """
   spent: Decimal!
   """
@@ -15097,6 +15744,8 @@ type Project {
   **Will change:** this field will return `Owner` objects, like `Hire.owners`, so each owner also carries
   what they look after. Read the person through `user` once it does. Contact Worksome support if you need
   help preparing for the change.
+  
+  Empty for viewers other than members of the project's company who may access all projects, and the project's owners.
   """
   owners: [User!]!
   """
@@ -15105,18 +15754,18 @@ type Project {
   externalIdentifier: String
   """
   Jobs added to this project.
+  Only the jobs the viewer can read: as a member of the project's company within their role, as the job's
+  worker, or through a job shared with them.
   """
   jobs(
     """
     Search jobs by name or description.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15262,7 +15911,8 @@ type Query {
     organisations: [ID!]
   ): [String!]!
   """
-  Get a specific company.
+  Get a specific company the authenticated user belongs to (a pending invite counts) or works with. Null for any
+  other company.
   """
   company(
     """
@@ -15314,12 +15964,19 @@ type Query {
     The ID of the hire to get compliance requirements for
     """
     id: ID!
-
     """
     Optional compliance names to filter for specific compliances
     """
     names: [ComplianceName!]
-
+    """
+    **Experimental.** Only compliances that apply to the subject (`true`) or that do not (`false`).
+    """
+    applicable: Boolean
+    """
+    **Experimental.** Only compliances that are completed (`true`) or that are not (`false`).
+    A compliance that does not apply is usually not completed either, so combine it with `applicable: true`.
+    """
+    completed: Boolean
     """
     Read strategy for `applicable` / `completed`. Defaults to live
     computation. Pass `true` to read the persisted compliance status row
@@ -15340,12 +15997,10 @@ type Query {
     The ID of the hire to get the gate for
     """
     id: ID!
-
     """
     The name of the compliance gate to retrieve
     """
     gate: ComplianceName!
-
     """
     Read strategy for `applicable` / `completed` on the gate and its
     compliances. Defaults to live; pass `true` to read the persisted
@@ -15406,7 +16061,6 @@ type Query {
     The custom field.
     """
     customField: ID!
-
     """
     The file uploaded to it.
     """
@@ -15436,6 +16090,9 @@ type Query {
   All parties of the hire can use this field for seeing their hire.
   
   A team member without access to all hires of a company sees only the hires of that company that they own.
+  
+  A staffing agency or MSP company that manages the worker gets null for an offered hire until the client
+  approves its creation. An MSP company that owns the supplier hire of a client hire still gets that client hire.
   """
   hire(
     """
@@ -15478,7 +16135,6 @@ type Query {
     Exactly one of `id` or `number` must be supplied.
     """
     id: ID
-
     """
     The invoice number on the PDF.
     
@@ -15497,6 +16153,8 @@ type Query {
   ): InvoiceRow
   """
   Get a specific job.
+  
+  The worker, and a staffing agency or company that manages the worker, see the job values before a change to an offer while the change waits for the client's approval.
   """
   job(
     """
@@ -15544,7 +16202,7 @@ type Query {
     id: ID!
   ): MultiFactor
   """
-  Get a specific organisation.
+  Get a specific organisation. Returns `null` when the viewer is not a member of it or of one of its divisions.
   """
   organisation(
     """
@@ -15553,7 +16211,8 @@ type Query {
     id: ID!
   ): Organisation
   """
-  Get a specific partner.
+  Get a specific partner the authenticated user belongs to (a pending invite counts), or that employs a worker on
+  an employment they can see. Null for any other partner.
   """
   partner(
     """
@@ -15695,7 +16354,13 @@ type Query {
     id: ID!
   ): WebhookEvent
   """
-  Get a specific worker.
+  Get a specific worker. Null when the worker does not exist, and also when the worker is not on the marketplace
+  and none of the accounts the viewer is a team member of works with them. An account works with the worker when
+  it is the worker, or has a trusted contact link, hire, bid, job candidacy, staffing agency link or employment
+  with the worker. A company also works with the worker when it shares trusted contacts with another division of
+  its organisation that has a trusted contact link with the worker. A team membership counts whatever its team
+  status, including invited. A division the viewer reaches only through a team membership of its organisation
+  does not count.
   """
   worker(
     """
@@ -15725,12 +16390,10 @@ type Query {
     Filter rules by the accounts that own their parent approval flows.
     """
     accounts: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15746,17 +16409,14 @@ type Query {
     Filter approvals by the accounts that own them.
     """
     accounts: [ID!]
-
     """
     Search approvals by name or description.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15773,17 +16433,14 @@ type Query {
     Filter by the accounts that own the parent approval flows.
     """
     accounts: [ID!]
-
     """
     Filter to only show approvers assigned to a specific rule.
     """
     approvalRule: ID
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15800,42 +16457,34 @@ type Query {
     Filter by the accounts that own the parent approval flows.
     """
     accounts: [ID!]
-
     """
     When `true`, only return approval requests that still need action from any approver.
     """
     requiresAction: Boolean
-
     """
     Only return approval requests that need action from specific users.
     """
     requiresActionUsers: [ID!]
-
     """
     Filter by the parent approval flows.
     """
     approvals: [ID!]
-
     """
     Filter by the item being approved (e.g. a specific hire).
     """
     approvable: ID
-
     """
     Filter by specific approval rules.
     """
     approvalRules: [ID!]
-
     """
     Order the results by the given field and direction.
     """
     orderBy: [ApprovalApprovablesOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15851,22 +16500,18 @@ type Query {
     Filter by the accounts that own the parent approval flows.
     """
     accounts: [ID!]
-
     """
     Filter by the type of action taken (e.g. only show rejections).
     """
     status: [ApprovalApprovableState!]
-
     """
     Filter by the users who took the action.
     """
     users: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15880,22 +16525,18 @@ type Query {
     Only show batches for the specified accounts.
     """
     accounts: [ID!]
-
     """
     Only show batches of the specified types.
     """
     types: [BatchType!]
-
     """
     Only show batches that contain at least one item of the specified statuses.
     """
     containsItemsWithStatus: [BatchItemStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15909,32 +16550,26 @@ type Query {
     Filter the bids based on one or more statuses.
     """
     statuses: [BidStatus!]
-
     """
     Filter the bids based on a job.
     """
     job: ID
-
     """
     Filter the bid based on one or more accounts.
     """
     accounts: [ID!]
-
     """
     Filter the bids based on one or more companies.
     """
     companies: [ID!]
-
     """
     Order the bids by the specified field and direction.
     """
     orderBy: [BidOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15950,12 +16585,10 @@ type Query {
     The ID of the hire to get classifications for
     """
     hire: ID!
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -15969,32 +16602,26 @@ type Query {
     Only show companies with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Only show companies that are divisions of these organisations.
     """
     organisations: [ID!]
-
     """
     Search companies by name.
     """
     search: String
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [CompanyOrderByClauseInput!]
-
     """
     Supply a list of country codes to filter companies of related countries.
     """
     companyCountries: [String!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16010,62 +16637,56 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply an input string which will be used to search through.
     """
     search: String
-
     """
     Supply a list of statuses to filter recruiters by.
     """
     statuses: [RecruiterStatus!]
-
+    """
+    **Experimental.** Only show staffing agencies that jobs can be shared with when `true`, or only those that jobs cannot be shared with when `false`.
+    
+    Only active and invited staffing agencies can receive jobs.
+    """
+    canReceiveJobShares: Boolean
     """
     Supply a list of tags to filter recruiters by.
     """
     tags: [String!]
-
     """
     Supply a list of markets to filter recruiters by.
     """
     markets: [String!]
-
     """
     Filter recruiters by market and optionally narrow by specific regions.
     """
     recruiterRegions: MarketRegionInput
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [RecruiterOrderByClauseInput!]
-
     """
     Only show company recruiters with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Filter by custom fields attached to the company recruiters.
     """
     customFields: [CustomFieldTypeValueInput!]
-
     """
     Filter staffing agencies by their VerifiedRecruiterCompliance review state.
     """
     verifiedRecruiterReview: VerifiedRecruiterReviewFilterInput
-
     """
     Only show staffing agencies linked to any of the given end-client companies.
     """
     endClients: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16080,37 +16701,30 @@ type Query {
     manages staffing agencies for.
     """
     accounts: [ID!]
-
     """
     The client company to list contracted suppliers for.
     """
     client: ID!
-
     """
     Supply an input string which will be used to search through supplier names.
     """
     search: String
-
     """
     Filter by the status of the supplier relation itself.
     """
     supplierStatuses: [RecruiterStatus!]
-
     """
     Filter by the date the supplier was linked to this client.
     """
     linkedAtDateRange: DateRangeInput
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [SupplierClientOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16125,37 +16739,30 @@ type Query {
     Only show the clients of these staffing agency accounts. Without it, every staffing agency the viewer belongs to.
     """
     accounts: [ID!]
-
     """
     Search clients by company name.
     """
     search: String
-
     """
     Only show direct links (true) or links through an MSP (false).
     """
     isDirect: Boolean
-
     """
     Filter clients by market and optionally narrow by specific regions.
     """
     clientRegions: MarketRegionInput
-
     """
     Only show links created within the given date range.
     """
     createdAtDateRange: DateRangeInput
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [StaffingAgencyClientOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16169,17 +16776,14 @@ type Query {
     Filter by specific company accounts.
     """
     accounts: [ID!]
-
     """
     Search suppliers by name.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16196,52 +16800,42 @@ type Query {
     supplier company the viewer belongs to are shown.
     """
     accounts: [ID!]
-
     """
     Search clients by company name.
     """
     search: String
-
     """
     Filter clients by market and optionally narrow by specific regions.
     """
     clientRegions: MarketRegionInput
-
     """
     Only show clients whose relationship was established within the given date range.
     """
     createdAtDateRange: DateRangeInput
-
     """
     Only show clients whose supplier hires copy (or do not copy) the client's payment terms.
     """
     paymentTermsFollowsClient: Boolean
-
     """
     Only show clients with (or without) staffing agencies linked to them by the supplier.
     """
     hasLinkedStaffingAgencies: Boolean
-
     """
     Only show clients linked to any of the given staffing-agency relations.
     """
     linkedStaffingAgencies: [ID!]
-
     """
     Only show clients owned by any of the given users.
     """
     owners: [ID!]
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [CompanyClientOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16256,32 +16850,26 @@ type Query {
     such account the viewer belongs to.
     """
     accounts: [ID!]
-
     """
     **Experimental.** The client relation to list the assigned team members of: a CompanySupplier or a SupplierClient.
     """
     client: ID!
-
     """
     Search people by name or email.
     """
     search: String
-
     """
     Only show people assigned within the given date range.
     """
     assignedAtDateRange: DateRangeInput
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [ClientRelationOwnerOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16298,37 +16886,30 @@ type Query {
     account the viewer belongs to.
     """
     accounts: [ID!]
-
     """
     The client relation: a CompanySupplier or a SupplierClient.
     """
     client: ID!
-
     """
     Search people by name or email.
     """
     search: String
-
     """
     Only show recruiters of these staffing agencies. Ignored on a staffing agency's link.
     """
     staffingAgencies: [ID!]
-
     """
     Only show people assigned within the given date range.
     """
     assignedAtDateRange: DateRangeInput
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [ClientRelationAgencyOwnerOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16343,37 +16924,30 @@ type Query {
     company the viewer belongs to.
     """
     accounts: [ID!]
-
     """
     The client relation whose client company's team to list.
     """
     client: ID!
-
     """
     Search people by name or email.
     """
     search: String
-
     """
     Only show people with one of these account roles.
     """
     accountRoles: [CompanyTeamRole!]
-
     """
     Only show people with (or without) a phone number.
     """
     hasPhone: Boolean
-
     """
     Supply a list of column/order pairs for sorting, applied in the provided order.
     """
     orderBy: [ClientRelationTeamOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16387,27 +16961,22 @@ type Query {
     Only show contracts created by a specific account.
     """
     accounts: [ID!]
-
     """
     Only show contracts using the specified currencies.
     """
     currencies: [Currency!]
-
     """
     Only show contracts with the specified statuses.
     """
     statuses: [ContractStatus!]
-
     """
     Only show contracts with the specified location preferences.
     """
     locationPreferences: [LocationPreference!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16424,22 +16993,26 @@ type Query {
     If multiple accounts are used only conversations for those accounts will be shown.
     """
     accounts: [ID!]
-
     """
     If the conversation is open or closed. If not supplied show all conversations.
     """
     isOpen: Boolean
-
     """
     Only show conversations for clients owned by any of the given users, or on jobs those users own.
     """
     clientOwners: [ID!]
-
+    """
+    **Experimental.** If the conversation is unread by the authenticated user. If not supplied show all conversations.
+    """
+    isUnread: Boolean
+    """
+    **Experimental.** Order the conversations by the specified field and direction.
+    """
+    orderBy: [ConversationOrderByClauseInput!]
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16455,27 +17028,22 @@ type Query {
     If no accounts are supplied, then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply to select fields with approval workflow enabled or disabled.
     """
     approval: Boolean
-
     """
     A list of entity types supporting custom fields.
     """
     appliesTo: [TypeSupportingCustomFieldValues!]
-
     """
     Supply true to also include archived fields. Defaults to excluding them.
     """
     includeArchived: Boolean
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16491,27 +17059,22 @@ type Query {
     If no accounts are supplied, then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply to select fields with approval workflow enabled or disabled.
     """
     approval: Boolean
-
     """
     A list of entity types supporting custom fields.
     """
     appliesTo: [TypeSupportingCustomFieldValues!]
-
     """
     Supply true to also include archived fields. Defaults to excluding them.
     """
     includeArchived: Boolean
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16526,17 +17089,14 @@ type Query {
     The supplier account whose shared fields to retrieve.
     """
     supplier: ID!
-
     """
     A list of entity types supporting custom fields.
     """
     appliesTo: [TypeSupportingCustomFieldValues!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16550,72 +17110,58 @@ type Query {
     Only show employments related to a specific account.
     """
     accounts: [ID!]
-
     """
     Filter employments by employment status.
     """
     status: [EmploymentStatus!]
-
     """
     Filter employments by employer record status.
     """
     employerRecordStatus: [EmployerRecordStatus!]
-
     """
     Filter by search term against worker name, job title, etc.
     """
     search: String
-
     """
     Order by clause.
     """
     orderBy: [EmploymentsOrderByClauseInput!]
-
     """
     Filter by start date range.
     """
     startDateRange: DateRangeInput
-
     """
     Filter by end date range.
     """
     endDateRange: DateRangeInput
-
     """
     Filter by contract types.
     """
     contractType: [ContractType!]
-
     """
     Filter by locations.
     """
     locations: [String!]
-
     """
     Filter by companies.
     """
     companies: [ID!]
-
     """
     Filter by hiring managers.
     """
     hiringManagers: [ID!]
-
     """
     Filter by rate type.
     """
     rateTypes: [RateType!]
-
     """
     Filter by previously hired status.
     """
     previouslyHired: Boolean
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16631,17 +17177,14 @@ type Query {
     If no accounts supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Only show files with the given IANA MIME types.
     """
     mimeTypes: [String!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16653,49 +17196,44 @@ type Query {
   All parties of the hire can use this field for seeing their hires.
   
   A team member without access to all hires of a company sees only the hires of that company that they own.
+  
+  A staffing agency or MSP company that manages the worker does not get an offered hire until the client
+  approves its creation. An MSP company that owns the supplier hire of a client hire still gets that client hire.
   """
   hires(
     """
     Filter the hires based on one or more accounts.
     """
     accounts: [ID!]
-
     """
     Search hires.
     """
     search: String
-
     """
     Filter hires by hire status.
     """
     status: [HireActiveStatus!]
-
     """
     Order the results by the hire id, company name, job name, or worker name.
     """
     orderBy: [HiresOrderByClauseInput!]
-
     """
     Filter hires by if recruiter ownership is active.
     """
     recruiterOwnershipIsExpired: Boolean
-
     """
     Filter hires by company ids.
     """
     companies: [ID!]
-
     """
     **Experimental.** Only hires at these end clients, including placements made through a managed service provider
     for one of them.
     """
     endClients: [ID!]
-
     """
     Filter hires by worker ids.
     """
     workers: [ID!]
-
     """
     Filter hires by the staffing agencies that supplied them.
     
@@ -16703,7 +17241,6 @@ type Query {
     agency is recorded on the provider's copy of the hire rather than on this one.
     """
     staffingAgencies: [ID!]
-
     """
     Filter hires by the staffing agency recorded on the hire itself.
     
@@ -16712,129 +17249,104 @@ type Query {
     return the same hires for work supplied directly.
     """
     recruiters: [ID!]
-
     """
     Filter hires by hire start date.
     """
     startDateRange: DateRangeInput
-
     """
     Filter hires by hire end date.
     """
     endDateRange: DateRangeInput
-
     """
     Filter hires that start after the specified date.
     """
     startsAfter: Date
-
     """
     Filter hires that end after the specified date.
     """
     endsAfter: Date
-
     """
     Filter hires by hire by the date the hire was created.
     """
     createdAtDateRange: DateRangeInput
-
     """
     Filter hires by the date and time the hire, its contract or its status was last changed.
     """
     updatedAtDateRange: DateTimeRangeInput
-
     """
     Only show hires with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Filter hires by hire contract status.
     """
     contractStatus: [ContractStatus!]
-
     """
     **Experimental.** Only hires with a checklist in one of these statuses.
     """
     checklistStatus: [ChecklistStatus!]
-
     """
     Filter hires by hire contract type.
     """
     contractType: [ContractType!]
-
     """
     Filter hires by engagement type.
     """
     engagementType: [EngagementType!]
-
     """
     Filter hires by engagement type setup.
     """
     engagementTypeSetup: [EngagementTypeSetup!]
-
     """
     Filter hires by classification usage status.
     """
     usesClassification: [ClassificationUsage!]
-
     """
     Filter hires by active status.
     """
     activeStatus: [HireActiveStatus!]
-
     """
     Filter hires by owner.
     """
     owners: [ID!]
-
     """
     Only show hires for clients owned by any of the given users, or hires those users own themselves.
     """
     clientOwners: [ID!]
-
     """
     Filter hires by if there are associated payment requests.
     """
     hasPaymentRequests: Boolean
-
     """
     Only show hires with no payment request submitted within the given date range,
     including hires that have never submitted one at all.
     """
     missingPaymentRequestDateRange: DateRangeInput
-
     """
     Filter hires by if there are recruiter attribution or not.
     """
     hasRecruiterAttribution: Boolean
-
     """
     Only show hires that can be selected when creating a payment request.
     """
     eligibleForPaymentRequests: Boolean
-
     """
     Only show hires that belong to one or more specific jobs.
     """
     jobs: [ID!]
-
     """
     Filter hires by supplier accounts (Company or Recruiter acting as supplier).
     """
     supplierAccounts: [ID!]
-
     """
     Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies
     or their organisations can be used; any other field matches no hires.
     """
     customFields: [CustomFieldTypeValueInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16848,7 +17360,6 @@ type Query {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16869,7 +17380,6 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Only show invoices issued to the specified client companies.
     
@@ -16880,42 +17390,37 @@ type Query {
     An empty list applies no client filter.
     """
     clients: [ID!]
-
     """
     Only show invoices which have the supplied status.
     """
     status: [InvoiceStatus!]
-
     """
     Only show invoices with the given transaction types.
     """
     transactionTypes: [InvoiceTransactionType!]
-
     """
     Filter invoices by PO number, invoice number, worker name, or amount.
+    
+    On a batch invoice, the PO number and worker name match only the rows whose worker you can see.
+    The amount matches only the invoices whose `grossAmount` you can see.
     """
     search: String
-
     """
     Limit to invoices that either have or do not have payment requests with Purchase Order numbers.
     """
     hasPurchaseOrderNumber: Boolean
-
     """
     Filter invoices by currency.
     """
     currency: [Currency!]
-
     """
     Only show invoices with the specified external identifiers.
     """
     externalIdentifiers: [String!]
-
     """
     Only show invoices whose invoice date falls within the given date range.
     """
     invoiceDateRange: DateRangeInput
-
     """
     Only show invoices last changed within the given range.
     
@@ -16931,17 +17436,14 @@ type Query {
     can shift later pages; if `paginatorInfo.total` drops partway through a run, start again from the first page.
     """
     updatedAtRange: DateTimeRangeInput
-
     """
     Order the results by the creation date, invoice date, number, total or due date.
     """
     orderBy: [QueryInvoicesOrderByOrderByClause!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -16955,143 +17457,120 @@ type Query {
     Only show jobs created by a specific account.
     """
     accounts: [ID!]
-
     """
     Only show jobs owned by specific users.
     """
     owners: [ID!]
-
+    """
+    Only show an MSP's copies of jobs from the given end clients. Jobs without an end client are left out.
+    An empty list applies no client filter.
+    """
+    endClients: [ID!]
     """
     Only show jobs in the specified markets.
     """
     markets: [MarketCode!]
-
     """
     Search job posts.
     """
     search: String
-
     """
     Only show jobs using the specified currencies.
     """
     currencies: [Currency!]
-
     """
     Only show jobs using the specified payment rate types.
     """
     rateTypes: [RateType!]
-
     """
     Only show jobs requiring a set of specific skills.
     This filter takes a list of skill names, ie "php" for the skill php, or "Graphql api" for the graphql api skill.
     """
     skills: [String!]
-
     """
     Only show jobs requiring specific experience levels.
     """
     experienceLevel: [ExpectedExperienceLevel!]
-
     """
     Only show jobs using the specified project types.
     """
     associations: [Association!]
-
     """
     Only show jobs using the specified location preferences.
     """
     locationPreferences: [LocationPreference!]
-
     """
     Only show jobs that are either available or not.
     """
     available: Boolean
-
     """
     Only show jobs that are either published or not.
     """
     published: Boolean
-
     """
     Only show jobs that have either been completed or not.
     """
     completed: Boolean
-
     """
     Only show jobs that have either been removed or not.
     """
     removed: Boolean
-
     """
     Filter for jobs with or without project.
     """
     hasProject: Boolean
-
     """
     Filter for jobs with or without hires.
     """
     hasHire: Boolean
-
     """
     Filter for jobs with or without bids.
     """
     hasBids: Boolean
-
     """
     Only show jobs with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Order the results by the hire id, company name, job name, or worker name.
     """
     orderBy: [JobsOrderByClauseInput!]
-
     """
     Filter jobs by the date the job was created.
     """
     createdAtDateRange: DateRangeInput
-
     """
     Filter jobs by the date and time the job was last changed.
     """
     updatedAtDateRange: DateTimeRangeInput
-
     """
     Filter by unfilled jobs.
     """
     unfilled: Boolean
-
     """
     Only show jobs with specific custom field values.
     """
     customFields: [CustomFieldTypeValueInput!]
-
     """
     Only show jobs with start dates within the specified range.
     """
     startDateRange: DateRangeInput
-
     """
     Only show jobs with end dates within the specified range.
     """
     endDateRange: DateRangeInput
-
     """
     Only show jobs that are job posts.
     """
     isJobPost: Boolean
-
     """
     Filter the jobs by their status
     """
     statuses: [JobStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17105,17 +17584,14 @@ type Query {
     Search job posts by title or description.
     """
     search: String
-
     """
     Order the results.
     """
     orderBy: [JobsOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17125,71 +17601,62 @@ type Query {
   Available jobs actively shared with one of the viewer's staffing agency or company supplier accounts.
   Refused when the viewer does not belong to the account, it is not a staffing agency or company supplier,
   or the viewer may not access its shared jobs.
+  
+  A staffing agency or company that manages the worker of an offer sees the job values before a change to
+  the offer while the change waits for the client's approval.
   """
   sharedJobs(
     """
     The staffing agency or company supplier the jobs are shared with.
     """
     account: ID!
-
     """
     Search jobs by title or description.
     """
     search: String
-
     """
     Only show jobs for the account's clients owned by any of the given users, or jobs whose supplier version
     they own. Applies to company suppliers only.
     """
     clientOwners: [ID!]
-
     """
     Only show jobs for the given end clients: the client behind a supplier-mirror job, or the job's own
     company for accounts allowed to see company details.
     """
     endClients: [ID!]
-
     """
     Only show jobs that do, or do not, have the account's own supplier version yet.
     Applies to company suppliers and to staffing agencies with a partner company.
     """
     hasSupplierVersion: Boolean
-
     """
     Only show jobs using the specified payment rate types.
     """
     rateTypes: [RateType!]
-
     """
     Only show jobs with the specified commitment.
     """
     associations: [Association!]
-
     """
     Only show jobs with the specified location preferences.
     """
     locationPreferences: [LocationPreference!]
-
     """
     Only show jobs requiring all the given skills.
     """
     skills: [String!]
-
     """
     Only show jobs expecting the specified experience levels.
     """
     experienceLevel: [ExpectedExperienceLevel!]
-
     """
     Order the results. Defaults to the most recently shared first.
     """
     orderBy: [SharedJobsOrderByClauseInput!] = [{field: SHARED_DATE, order: DESC}]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17203,37 +17670,30 @@ type Query {
     Only return job candidates for the specified jobs.
     """
     jobs: [ID!]
-
     """
     Only return job candidates for the specified statuses.
     """
     statuses: [JobCandidateStatus!]
-
     """
     Only return job candidates for the specified hiring steps.
     """
     steps: [JobCandidateHiringStep!]
-
     """
     Only return job candidates which are preferred or not.
     """
     preferred: Boolean
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [JobCandidateOrderByClauseInput!]
-
     """
     Only return job candidates that were last changed within the date and time range.
     """
     updatedAtDateRange: DateTimeRangeInput
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17247,42 +17707,34 @@ type Query {
     Only show job shares for specific jobs.
     """
     jobs: [ID!]
-
     """
     Only show job shares for specific accounts.
     """
     accountTypes: [AccountType!]
-
     """
     Whether the job share is active.
     """
     isActive: Boolean
-
     """
     Filter the job shares based on one or more companies.
     """
     companies: [ID!]
-
     """
     Only show job shares for clients owned by any of the given users, or jobs those users own themselves.
     """
     clientOwners: [ID!]
-
     """
     Order the job shares by the specified field and direction.
     """
     orderBy: [JobShareOrderByClauseInput!]
-
     """
     Filter job shares by the date and time the share or its job was last changed.
     """
     updatedAtDateRange: DateTimeRangeInput
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17298,17 +17750,14 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Only show milestones for the specified hires.
     """
     hires: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17322,17 +17771,14 @@ type Query {
     A list of statuses to filter the multi factors on.
     """
     statuses: [MultiFactorStatus!]
-
     """
     A list of channels to filter the multi factors on.
     """
     channels: [MultiFactorChannel!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17341,7 +17787,8 @@ type Query {
   """
   **Experimental.** Get a list of pay items in the catalogue of the authenticated accounts.
   
-  Archived pay items are left out unless `includeArchived` is true.
+  Archived pay items are left out unless `includeArchived` is true, and so are those of an account
+  that has pay items switched off.
   """
   payItems(
     """
@@ -17350,17 +17797,14 @@ type Query {
     If no accounts are supplied, then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply true to include archived pay items.
     """
     includeArchived: Boolean = false
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17376,131 +17820,106 @@ type Query {
     Only show payment requests for the specified accounts.
     """
     accounts: [ID!]
-
     """
     Only show payment requests using the specified currencies.
     """
     currencies: [Currency!]
-
     """
     Only show payment requests that have a Purchase Order number.
     """
     hasPurchaseOrderNumber: Boolean
-
     """
     Only show payment requests that have a timesheet.
     """
     hasTimesheet: Boolean
-
     """
     Only show payment requests for the specified jobs.
     """
     jobs: [ID!]
-
     """
     Only show payment requests for the specified hires.
     """
     hires: [ID!]
-
     """
     Only show payment requests belonging to hires owned by the specified users.
     """
     hireOwners: [ID!]
-
     """
     Only show supplier-side payment requests belonging to the given client
     companies (matched via the hire's source hire). MSP/supplier view only.
     """
     clients: [ID!]
-
     """
     Only show payment requests for clients owned by any of the given users, or on hires those users own.
     MSP/supplier view only.
     """
     clientOwners: [ID!]
-
     """
     Only show payment requests that match the search query.
     """
     search: String
-
     """
     Only show payment requests that have the specified statuses.
     """
     statuses: [PaymentRequestStatus!]
-
     """
     Only show payment requests grouped by request type (time or amount).
     """
     requestTypes: [PaymentRequestType!]
-
     """
     Only show payment requests that have the specified worker statuses.
     """
     workerStatuses: [PaymentRequestWorkerStatus!]
-
     """
     Only show payment requests that have the specified worker payout statuses.
     """
     workerPayoutStatuses: [PaymentRequestWorkerPayoutStatus!]
-
     """
     Only show payment requests by that were processed through payroll (true) or not through payroll (false).
     
     This may include payment requests that were paid outside of payroll.
     """
     isPayrolled: Boolean
-
     """
     Only show payment requests that have a timesheet between the specified date range.
     """
     timesheetPeriod: DateRangeInput
-
     """
     Only show payment requests that have the specified rate types.
     """
     rateTypes: [RateType!]
-
     """
     Only show payment requests requested within the specified date range.
     """
     requestedDateRange: DateRangeInput
-
     """
     Only show payment requests whose billing period start date falls within the specified range.
     """
     billingStartDateRange: DateRangeInput
-
     """
     Only show payment requests whose billing period end date falls within the specified range.
     """
     billingEndDateRange: DateRangeInput
-
     """
     Only show payment requests that have expenses (true) or do not have expenses (false).
     """
     hasExpenses: Boolean
-
     """
     Only show payment requests that have a batch (true) or don't have a batch (false).
     """
     hasBatch: Boolean
-
     """
     Only show payment requests that belong to the specified batches.
     """
     batchIds: [ID!]
-
     """
     Only show payment requests with the specified external identifiers.
     """
     externalIdentifiers: [String!]
-
     """
     Order the payment requests by the specified fields.
     """
     orderBy: [PaymentRequestOrderByClauseInput!]
-
     """
     Which side of the payment request the viewer is on. Defaults to ANY.
     Pass PAYER on client-side tables to exclude requests the viewer
@@ -17510,12 +17929,10 @@ type Query {
     without `accounts` there's nothing for this filter to act on.
     """
     viewerRole: PaymentRequestViewerRole = ANY
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17531,32 +17948,26 @@ type Query {
     If no accounts supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Search between projects by budget, name, description and job name.
     """
     search: String
-
     """
     Only show projects which have the supplied status.
     """
     status: [ProjectStatusFilter!]
-
     """
     Filter projects by owners ids.
     """
     owners: [ID!]
-
     """
     Only show projects with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17574,12 +17985,10 @@ type Query {
     The search value used to search recruiters.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17595,27 +18004,22 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply to filter for status.
     """
     status: ContactStatus
-
     """
     Supply an input string which will be used to search through.
     """
     search: String
-
     """
     When true, only return candidates with something pending.
     """
     hasPendingActions: Boolean
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17631,22 +18035,18 @@ type Query {
     Search will be performed within all three `name`, `name_en`, `name_da`.
     """
     search: String
-
     """
     Supply a list of SkillableType to which skills should have been applied to.
     """
     skillableType: [SkillableType!]
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [SkillOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17662,22 +18062,18 @@ type Query {
     If no accounts are supplied then all supplier accounts of the user will be used.
     """
     accounts: [ID!]
-
     """
     Filter by candidate status.
     """
     status: ContactStatus
-
     """
     Search candidates by email, name, or job title.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17693,19 +18089,16 @@ type Query {
     If no accounts supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Only show timesheets whose period overlaps the given date range. Both bounds are inclusive.
     
     A timesheet from Monday to Sunday is returned for any range that includes at least one of those days.
     """
     periodDateRange: DateRangeInput
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17721,114 +18114,97 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply which workers to see trusted contacts for.
     """
     workers: [ID!]
-
     """
     Supply an input string which will be used to search through.
     """
     search: String
-
     """
     Supply a list of skills IDs to filter workers having those.
     """
     skills: [ID!]
-
     """
     Supply a list of markets codes to filter workers part of related markets.
     """
     markets: [MarketCode!]
-
     """
     Filter contacts by market and optionally narrow by specific regions.
     """
     contactRegions: MarketRegionInput
-
     """
     Supply a list of country codes to filter workers part of related countries.
     """
     countries: [String!]
-
     """
     Supply a list of states to filter workers in specific states.
     """
     states: [String!]
-
     """
     Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company.
     """
     invitedByUsers: InvitedByInput
-
     """
     Supply a list of statuses to filter workers by.
     """
     statuses: [ContactStatus!]
-
+    """
+    Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never
+    signed in.
+    """
+    addableAsCandidate: Boolean
     """
     Filter the contacts by their origin. Have they been added or invited.
     """
     origin: TrustedContactOrigin
-
     """
     Filter contacts by whether they have staffing agency ownership or not.
     """
     staffingAgencyStatus: TrustedContactStaffingAgencyStatus
-
     """
     Filter contacts by their managed status (worker, staffing agency, or unmanaged).
     """
     managedStatus: TrustedContactManagedStatus
-
     """
     Filter contacts by whether they have been previously hired or not.
     """
     hireHistory: HireHistoryFilterInput
-
     """
     Filter contacts by whether they are currently hired or not.
     """
     hireStatus: HireStatusFilterInput
-
     """
     Supply a list of business entities to filter workers by.
     """
     businessSetup: [BusinessEntityType!]
-
     """
     Only show trusted contacts with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Filter by custom fields attached to the TC's. Freetext CF's work by fuzzy search in the text. Single select
     works as inclusive or filters. That is you can chain multiple single select filters in the array to filter by
     many different CF selected options. This can similarly be done with freetext CF's.
     """
     customFields: [CustomFieldTypeValueInput!]
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [TrustedContactOrderByClauseInput!]
-
     """
     Filter trusted contacts by the date they were created.
     """
     createdAtDateRange: DateRangeInput
-
     """
     Filter contacts by their VerifiedWorkerCompliance review state.
     """
     verifiedWorkerReview: VerifiedWorkerReviewFilterInput
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17844,104 +18220,89 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Supply which workers to see trusted contacts for.
     """
     workers: [ID!]
-
     """
     Supply an input string which will be used to search through.
     """
     search: String
-
     """
     Supply a list of skills IDs to filter trusted contact or associated worker having those.
     """
     skills: [ID!]
-
     """
     Supply a list of markets codes to filter workers part of related markets.
     """
     markets: [MarketCode!]
-
     """
     Filter contacts by market and optionally narrow by specific regions.
     """
     contactRegions: MarketRegionInput
-
     """
     Supply a list of country codes to filter workers part of related countries.
     """
     countries: [String!]
-
     """
     Supply a list of states to filter workers in specific states.
     """
     states: [String!]
-
     """
     Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company.
     """
     invitedByUsers: InvitedByInput
-
     """
     Supply a list of statuses to filter workers by.
     """
     statuses: [ContactStatus!]
-
+    """
+    Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never
+    signed in.
+    """
+    addableAsCandidate: Boolean
     """
     Filter the contacts by their origin. Have they been added or invited
     """
     origin: TrustedContactOrigin
-
     """
     Filter contacts by whether they have staffing agency ownership or not.
     """
     staffingAgencyStatus: TrustedContactStaffingAgencyStatus
-
     """
     Filter contacts by their managed status (worker, staffing agency, or unmanaged).
     """
     managedStatus: TrustedContactManagedStatus
-
     """
     Filter contacts by whether they have been previously hired or not.
     """
     hireHistory: HireHistoryFilterInput
-
     """
     Filter contacts by whether they are currently hired or not.
     """
     hireStatus: HireStatusFilterInput
-
     """
     Supply a list of business entities to filter workers by.
     """
     businessSetup: [BusinessEntityType!]
-
     """
     Only show trusted contacts with the specified external identifier.
     """
     externalIdentifiers: [String!]
-
     """
     Filter by custom fields attached to the TC's. Freetext CF's work by fuzzy search in the text. Single select
     works as inclusive or filters. That is you can chain multiple single select filters in the array to filter by
     many different CF selected options. This can similarly be done with freetext CF's.
     """
     customFields: [CustomFieldTypeValueInput!]
-
     """
     Supply a list of column/order pairs for sorting, ordering will be applied in the provided order.
     """
     orderBy: [TrustedContactOrderByClauseInput!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17957,27 +18318,22 @@ type Query {
     If no accounts supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Search user groups by name, description and users name, email.
     """
     search: String
-
     """
     Filter user groups by users.
     """
     users: [ID!]
-
     """
     Filter user group by status.
     """
     status: [UserGroupStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -17993,12 +18349,10 @@ type Query {
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18012,12 +18366,10 @@ type Query {
     Filter the webhook events based on the ID of the webhook.
     """
     webhookId: ID
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18031,24 +18383,20 @@ type Query {
     Filter the webhook event logs based on the ID of the webhook.
     """
     webhookId: ID
-
     """
     Filter the webhook event logs based on the ID of the webhook.
     """
     webhookEventId: ID
-
     """
     Filter the webhook event logss based on one or more accounts.
     
     If no accounts are supplied then all authenticated accounts will be used.
     """
     accounts: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18064,12 +18412,10 @@ type Query {
     Filter workflows by the accounts that own them.
     """
     accounts: [ID!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18090,17 +18436,14 @@ type Query {
     Filter by the accounts that own the variables (includes company custom fields).
     """
     accounts: [ID!]
-
     """
     The trigger type to get variables for. Different triggers expose different variables.
     """
     appliesTo: ApprovalTrigger!
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18171,7 +18514,6 @@ type RateCardBand {
     The entered rate to compare against the band.
     """
     rate: DecimalTwo
-
     """
     The unit `rate` is expressed in.
     """
@@ -18367,12 +18709,10 @@ type Recruiter implements Account {
     Search users by name.
     """
     search: String
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18415,7 +18755,6 @@ type RecruiterCandidate {
     The ratetype to get.
     """
     rateType: RateType! = UNKNOWN
-
     """
     The currency to get the rate in.
     """
@@ -18454,7 +18793,6 @@ type RecruiterCandidate {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -18697,6 +19035,15 @@ input RemoveMultiFactorInput {
   The ID of the multi-factor authentication implementation to remove.
   """
   id: ID!
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 The input used to remove onboarding documents.
@@ -19356,7 +19703,8 @@ input SubmitJobCandidateInput {
   example HOURLY for an HOURLY rate; a PERCENTAGE basis, or a fee on a FIXED or UNKNOWN rate type, is rejected.
   
   When the supplier is a staffing agency and the client does not allow referral fees, a fee above 0 is
-  rejected. On a re-submission, leaving the fee out keeps the current fee; a rate of 0 removes it.
+  rejected, except the presented fee of a candidate the MSP has presented to the client. On a re-submission,
+  leaving the fee out keeps the current fee; a rate of 0 removes it, except a presented one, which cannot change.
   """
   fee: FeeInput
   """
@@ -19383,7 +19731,8 @@ input SubmitJobCandidateInput {
   """
   **Experimental.** The candidate's price or percentage for each pay item of the job that a submission
   must price (`Job.pitchPayItems`): a percentage for a percentage pay item, a price for any other.
-  Required, with every one of them, when the job has any.
+  Required, with every one of them, when the job has any. For a candidate the MSP has presented to the client,
+  leave it out to keep the presented prices, or send exactly those.
   """
   payItems: [PitchedPayItemInput!]
 }
@@ -19456,7 +19805,6 @@ type SupplierCandidate {
     The rate type to get.
     """
     rateType: RateType! = UNKNOWN
-
     """
     The currency to get the rate in.
     """
@@ -19482,7 +19830,6 @@ type SupplierCandidate {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -19649,11 +19996,10 @@ type SupplierInvoice {
   """
   number: String
   """
-  A URL of the actual supplier invoice.
+  A signed URL to download the PDF of the supplier invoice.
   
-  This URL will link to a PDF for the supplier invoice. This URL cannot be used for saving in external systems as it
-  might change over time or be regenerated. If a permanent URL is needed for the supplier invoice, it should be
-  stored in the clients own system.
+  The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in
+  external systems: download the document and store it in your own system.
   """
   pdfUrl: URL!
   """
@@ -19813,7 +20159,6 @@ type Timesheet {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -19827,7 +20172,6 @@ type Timesheet {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -19841,7 +20185,6 @@ type Timesheet {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -19849,13 +20192,15 @@ type Timesheet {
   ): FilePaginator!
   """
   The overtimes that the timesheet belongs to.
+  
+  Overtime on the timesheet of an MSP's copy of a hire is priced at the supplier rate, so the list is empty for the
+  client of that hire unless the viewer's companies also own the copy.
   """
   overtimes(
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -20347,7 +20692,6 @@ type TrustedContact {
     subset is returned.
     """
     names: [ComplianceName!]
-
     """
     Read strategy for `applicable` / `completed`. Defaults to live
     computation. Pass `true` to read the persisted status row with a
@@ -20372,7 +20716,6 @@ type TrustedContact {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -20387,7 +20730,6 @@ type TrustedContact {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -20813,6 +21155,38 @@ input UpdateCompanyRecruiterInput {
   The custom fields for the company recruiter.
   """
   customFieldValues: [CustomFieldTypeValueInput!]
+}
+"""
+The full set of finance rules for one client relationship.
+"""
+input UpdateCompanySupplierInput {
+  """
+  The client relationship to change.
+  """
+  id: ID!
+  """
+  Whether new supplier hires for this client copy the client's payment terms.
+  """
+  paymentTermsFollowsClient: Boolean!
+  """
+  Whether the supplier's self-billing invoices for this client are batched on the client's cadence. Refused when
+  the supplier invoices work in completed periods, unless it is already on.
+  """
+  invoiceBatchingCadenceFollowsClient: Boolean!
+  """
+  Whether the supplier's automatic approval before batch invoicing approves this client's payment requests only
+  when the client approves automatically too.
+  """
+  autoApprovalFollowsClient: Boolean!
+  """
+  Whether payment requests on supplier hires for this client follow the client's payment request period rule
+  instead of the supplier's.
+  """
+  paymentRequestPeriodFollowsClient: Boolean!
+  """
+  Who is emailed the client's invoices. `CLIENT` and `BOTH` are refused while the client has no accounting email.
+  """
+  invoiceDelivery: InvoiceDelivery!
 }
 """
 The full set of owner assignments for one client relationship.
@@ -21248,6 +21622,11 @@ input UpdatePasswordInput {
   The confirmation of the password for the user.
   """
   passwordConfirmation: String!
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 The input used for updating a payment request.
@@ -21274,12 +21653,16 @@ input UpdatePaymentRequestInput {
   """
   rate: Float
   """
-  The billable time for the payment request. Pay item charge lines are added to the total on top of it.
+  The billable time for the payment request. When no timesheet is linked, it is all the time worked, including
+  the time of the pay items that pay at their full rate (`FULL_RATE`): that time is paid at those items' prices
+  and not again at the rate, so the standard time is `billableTime` less their quantities. Other pay item
+  charge lines are added to the total on top of it.
   """
   billableTime: Float
   """
   The billable total for the payment request, in its currency and in major units (such as dollars, not cents): the
-  standard amount only. Pay item charge lines are added to the total on top of it.
+  standard amount only. The payment request's total adds its pay items to it; `lines` shows how the total is
+  made up.
   """
   billableTotal: Float
   """
@@ -21291,7 +21674,9 @@ input UpdatePaymentRequestInput {
   """
   taxLines: [TaxLineInput!]
   """
-  The timesheet to link to the payment request.
+  The timesheet to link to the payment request. When the payment request has no timesheet yet and has time on pay
+  items that pay at their full rate (`FULL_RATE`), send `billableTime` too: with a timesheet it is the standard
+  time only, without the time of those pay items.
   """
   timesheet: ID
   """
@@ -21582,6 +21967,7 @@ input UpdateWebhookInput {
   url: String!
   """
   The secret of the webhook. If using OAuth this is the client secret. If you are not updating the secret, set it to null.
+  The secret is required when an OAuth webhook changes `url` or `clientUrl`, and when a webhook switches between a secret and OAuth.
   """
   secret: String
   """
@@ -21590,10 +21976,12 @@ input UpdateWebhookInput {
   isActive: Boolean
   """
   The client ID of the webhook, when using OAuth.
+  Leave it out to keep the current authentication method. Set it to null to switch from OAuth to a secret.
   """
   clientId: String
   """
   The client URL of the webhook, when using OAuth.
+  An OAuth webhook cannot set it to null. Leave it out to keep the stored value.
   """
   clientUrl: String
   """
@@ -21918,7 +22306,6 @@ type UserGroup {
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -22038,6 +22425,15 @@ input VerifySmsMultiFactorInput {
   The current SMS authentication code to verify the implementation with.
   """
   code: String!
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 An input for verifying a newly-created TOTP multi-factor authentication implementation.
@@ -22051,6 +22447,15 @@ input VerifyTotpMultiFactorInput {
   The current TOTP authentication code to verify the implementation with.
   """
   code: String!
+  """
+  The user's current password. Required when the user has a password.
+  """
+  currentPassword: String
+  """
+  A code from the user's multi-factor authentication. Required when the user has multi-factor authentication.
+  When it is left out and the user's factor is a text message, a code is sent to their phone and the request is refused.
+  """
+  multiFactorCode: String
 }
 """
 Represents the Worksome Classification Recommendation (WCR) in the system.
@@ -22495,6 +22900,11 @@ type Worker implements Account {
   """
   avatar: URL
   """
+  **Experimental.** The country of the address that the worker is registered to. Visible to every viewer who may
+  read the worker's name, also when the address itself is hidden, such as for a trusted contact who is only invited.
+  """
+  country: Country
+  """
   The address that the worker is registered to.
   """
   address: Address
@@ -22507,7 +22917,8 @@ type Worker implements Account {
   """
   skills: [Skill!]!
   """
-  The profile that the worker has.
+  The profile that the worker has. Null for a worker who is not on the marketplace, unless the viewer may read the
+  worker's private fields.
   """
   profile: Profile
   """
@@ -22527,16 +22938,21 @@ type Worker implements Account {
   """
   currency: String!
   """
-  The daily rate for the worker.
+  The daily rate for the worker. Null for viewers who do not work with the worker.
+  A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets null.
   """
   dayRate: Float
   """
   Right to work verification and background checks have been made for this worker at this date.
+  Null for viewers who do not work with the worker.
+  A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets null.
   """
   rtwVerifiedAt: DateTime
   """
   Right to work verification and background checks for this worker will expire by this date.
   If the expire date is in the future the verification is still valid.
+  Null for viewers who do not work with the worker.
+  A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets null.
   """
   rtwExpiresAt: DateTime
   """
@@ -22548,14 +22964,14 @@ type Worker implements Account {
     Filter by accounts associated with the hire besides worker.
     """
     companies: [ID!]
-
     """
     Filter hires by if recruiter ownership is active, expired or both.
     """
     ownershipIsExpired: Boolean = false
   ): [Hire!]!
   """
-  The business entity that the worker uses.
+  The business entity that the worker uses. Null for viewers who do not work with the worker.
+  A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets null.
   """
   primaryBusinessEntity: BusinessEntity
   """
@@ -22618,7 +23034,7 @@ type Worker implements Account {
     account: ID!
   ): Boolean!
   """
-  Names of the other divisions in the given company's organisations that have a Ready or Active hire with the worker.
+  Names of the other divisions in the given company's organisations that have an Offered, Ready or Active hire with the worker.
   Empty unless the organisation shares trusted contacts and active hires between its divisions.
   """
   hiredByOtherDivisions(
@@ -22629,10 +23045,13 @@ type Worker implements Account {
   ): [String!]!
   """
   A list of relations between the worker and a company as seen from the workers perspective.
+  The worker sees every relation. The staffing agency managing the worker sees only the relations with the clients
+  it manages the worker for.
   """
   clients: [Client!]!
   """
-  The insurance information for the worker.
+  The insurance information for the worker. Empty for viewers who do not work with the worker.
+  A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets an empty list. An empty list therefore does not prove that the worker has no insurance.
   """
   insurances: [WorkerInsurance!]!
   """
@@ -22654,14 +23073,14 @@ type Worker implements Account {
     nationality: String
   ): WorkerRightToWork
   """
-  The business entities that the worker has.
+  The business entities that the worker has. Only the worker and accounts that work with the worker can read
+  them; other viewers get an error. A company or staffing agency whose invitation the worker has not accepted, or a staffing agency or supplier that only has the worker as a candidate and does not manage, place or supply them, gets an error.
   """
   businessEntities(
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
@@ -22678,27 +23097,22 @@ type Worker implements Account {
     Filter by accounts associated with the hire besides worker.
     """
     companies: [ID!]
-
     """
     Filter hires by whether they have been accepted or not.
     """
     isAccepted: Boolean
-
     """
     Filter hires by their status.
     """
     status: HireActiveStatus
-
     """
     **Experimental.** Only hires with a checklist in one of these statuses.
     """
     checklistStatus: [ChecklistStatus!]
-
     """
     Limits number of fetched items.
     """
     first: Int! = 10
-
     """
     The offset from which items are returned.
     """
