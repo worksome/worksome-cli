@@ -137,7 +137,7 @@ type AttributeRecruiterToHireInput struct {
 	Recruiter string `json:"recruiter"`
 	// The fee the recruiter is taking as a percentage. Prefer 'feeRate', which also supports a fixed amount per unit of time.
 	Fee *float64 `json:"fee,omitempty"`
-	// The recruiter's fee as a rate and basis. Supports a percentage or a fixed amount per unit (hourly, daily, weekly, monthly). Takes precedence over 'fee' when both are provided. The currency is taken from the hire.
+	// The recruiter's fee as a rate and basis. Supports a percentage or a fixed amount per unit (hourly, daily, weekly, monthly). Takes precedence over 'fee' when both are provided. The currency is taken from the hire. A referral fee must be above 0: 'feeRate' when it is provided, otherwise 'fee'. A fee of 0 is accepted only when the hire already has a referral fee of 0 for the same staffing agency. Leave the fee out when the staffing agency manages the worker, or when the client does not allow referral fees.
 	FeeRate *FeeInput `json:"feeRate,omitempty"`
 	// The amount of days the recruiters ownership period exist in. A null value indicates the staffing agency's ownership never expires.
 	OwnershipDays *int `json:"ownershipDays,omitempty"`
@@ -405,6 +405,20 @@ type CreateCustomFieldInput struct {
 	Options []CustomFieldCustomFieldOptionInput `json:"options,omitempty"`
 }
 
+// CreateCustomTeamRoleInput — The input for creating a custom team role. Exactly one of 'company' and 'organisation' is required.
+type CreateCustomTeamRoleInput struct {
+	// The company the role is for.
+	Company *string `json:"company,omitempty"`
+	// **Experimental.** The organization that shares the role with its companies. It must be the one its companies take their settings from.
+	Organisation *string `json:"organisation,omitempty"`
+	// The name of the role. It must differ from the built-in roles and from the other roles that the company, or a company of the organization, can use. At most 60 characters.
+	Name string `json:"name"`
+	// What the role is for. At most 255 characters.
+	Description *string `json:"description,omitempty"`
+	// What someone with the role can do. At least one permission.
+	Permissions []TeamPermission `json:"permissions"`
+}
+
 // CreateCustomTimesheetInput — An input for creating a custom timesheet.
 type CreateCustomTimesheetInput struct {
 	// The schema for the data format of the submitted timesheet data. Contact Worksome to obtain information on supported schemas.
@@ -435,6 +449,20 @@ type CreateExpenseInput struct {
 	Files []string `json:"files,omitempty"`
 	// Custom field values to set on this expense (see the "Expenses custom fields" section of the client account's payment request custom fields).
 	CustomFieldValues []CustomFieldTypeValueInput `json:"customFieldValues,omitempty"`
+}
+
+// CreateExpenseReportInput — **Experimental.** The input for creating an expense report.
+type CreateExpenseReportInput struct {
+	// The worker the expense report belongs to.
+	Worker string `json:"worker"`
+	// The hire the expense report is for.
+	Hire *string `json:"hire,omitempty"`
+	// The payment request to attach the expense report to. It must still be editable.
+	PaymentRequest *string `json:"paymentRequest,omitempty"`
+	// The title of the expense report.
+	Title string `json:"title"`
+	// The description of the expense report.
+	Description *string `json:"description,omitempty"`
 }
 
 // CreateExportInput — An input for creating an export.
@@ -921,6 +949,24 @@ type DeleteCompanyRecruiterInput struct {
 type DeleteCustomFieldInput struct {
 	// The ID of the custom field to delete.
 	CustomField string `json:"customField"`
+}
+
+// DeleteCustomTeamRoleInput — The input for deleting a custom team role.
+type DeleteCustomTeamRoleInput struct {
+	// The ID of the role.
+	Id string `json:"id"`
+}
+
+// DeleteExpenseInput — **Experimental.** The input for deleting an expense.
+type DeleteExpenseInput struct {
+	// The expense to delete.
+	Id string `json:"id"`
+}
+
+// DeleteExpenseReportInput — **Experimental.** The input for deleting an expense report.
+type DeleteExpenseReportInput struct {
+	// The expense report to delete.
+	Id string `json:"id"`
 }
 
 // DeleteMilestoneInput — The input for deleting a milestone.
@@ -1561,6 +1607,16 @@ type RejectHireInput struct {
 	Hire string `json:"hire"`
 }
 
+// RemindWorkersToBillInput — **Experimental.** The input for reminding workers to submit a payment request.
+type RemindWorkersToBillInput struct {
+	// The hires whose workers to remind.
+	Hires []string `json:"hires"`
+	// A message added to the reminder.
+	Message *string `json:"message,omitempty"`
+	// Whether to save the message as each hire's company's default reminder message. Requires the 'edit-account-setup' permission on every hire's company; without it, no reminder is sent.
+	SaveAsDefaultMessage *bool `json:"saveAsDefaultMessage,omitempty"`
+}
+
 // RemoveJobShareInput — An input for removing a job share.
 type RemoveJobShareInput struct {
 	// Which job share ids to remove job shares for.
@@ -1609,6 +1665,12 @@ type RepricePayItemInput struct {
 	Percentage *float64 `json:"percentage,omitempty"`
 	// The date the new price takes effect. Cannot be in the past.
 	EffectiveAt string `json:"effectiveAt"`
+}
+
+// RetryContractPdfInput — **Experimental.** The input object used for making the PDF of a contract again.
+type RetryContractPdfInput struct {
+	// The ID of the contract.
+	Contract string `json:"contract"`
 }
 
 // RetryWebhookEventInput — The input for retrying a webhook event.
@@ -2063,6 +2125,18 @@ type UpdateCustomFieldInput struct {
 	Options []CustomFieldCustomFieldOptionInput `json:"options,omitempty"`
 }
 
+// UpdateCustomTeamRoleInput — The input for changing a custom team role.
+type UpdateCustomTeamRoleInput struct {
+	// The ID of the role.
+	Id string `json:"id"`
+	// The name of the role. It must differ from the built-in roles and from the other roles that the company, or a company of the organization, can use. At most 60 characters.
+	Name *string `json:"name,omitempty"`
+	// What the role is for. At most 255 characters. Null removes it.
+	Description *string `json:"description,omitempty"`
+	// What someone with the role can do. Replaces the current list, and needs at least one permission.
+	Permissions []TeamPermission `json:"permissions,omitempty"`
+}
+
 // UpdateExpenseInput — The input for updating an expense.
 type UpdateExpenseInput struct {
 	// The expense to update.
@@ -2079,6 +2153,20 @@ type UpdateExpenseInput struct {
 	Files []string `json:"files,omitempty"`
 	// Custom field values to set on this expense (see the "Expenses custom fields" section of the client account's payment request custom fields).
 	CustomFieldValues []CustomFieldTypeValueInput `json:"customFieldValues,omitempty"`
+}
+
+// UpdateExpenseReportInput — **Experimental.** The input for updating an expense report.
+type UpdateExpenseReportInput struct {
+	// The expense report to update.
+	Id string `json:"id"`
+	// The title of the expense report.
+	Title string `json:"title"`
+	// The description of the expense report.
+	Description *string `json:"description,omitempty"`
+	// The hire the expense report is for. Leave out to keep the current hire; it can't be set to null.
+	Hire *string `json:"hire,omitempty"`
+	// The payment request to attach the expense report to. It must still be editable. Leave out to keep the current payment request; it can't be set to null.
+	PaymentRequest *string `json:"paymentRequest,omitempty"`
 }
 
 // UpdateHireInput — **Experimental.** The input object used for updating a hire. Fields left out keep their value.

@@ -923,6 +923,11 @@ input AttributeRecruiterToHireInput {
   The recruiter's fee as a rate and basis. Supports a percentage or a fixed
   amount per unit (hourly, daily, weekly, monthly). Takes precedence over
   `fee` when both are provided. The currency is taken from the hire.
+  
+  A referral fee must be above 0: `feeRate` when it is provided, otherwise `fee`.
+  A fee of 0 is accepted only when the hire already has a referral fee of 0 for the
+  same staffing agency. Leave the fee out when the staffing agency manages the
+  worker, or when the client does not allow referral fees.
   """
   feeRate: FeeInput
   """
@@ -2009,9 +2014,17 @@ type Classification {
   """
   endClientInputComplete: Boolean!
   """
-  Whether every answer needed to produce a classification result has been given.
+  Whether a classification result can be created for the hire. This takes every answer, and nothing else on the
+  hire in the way. When false, `resultBlockedReason` says why.
   """
   canCreateResult: Boolean!
+  """
+  **Experimental.** Why a classification result cannot be created for the hire yet.
+  
+  Null when `canCreateResult` is true, and for viewers who may not read the compliance of the hire, such as a
+  staffing agency that only referred the worker.
+  """
+  resultBlockedReason: ClassificationResultBlockedReason
   """
   Whether any answer on record is "Don't know". Unanswered questions do not count.
   """
@@ -2062,6 +2075,23 @@ enum ClassificationResult {
   Independent
   """
   INDEPENDENT
+}
+"""
+Why a classification result cannot be created yet.
+"""
+enum ClassificationResultBlockedReason {
+  """
+  Questions in the questionnaire of this classification have no answer yet.
+  """
+  UNANSWERED_QUESTIONS
+  """
+  Every question is answered, and only the worker's business setup, which does not fit the engagement type of the hire, is in the way.
+  """
+  BUSINESS_SETUP
+  """
+  Something else on the hire is in the way, on its own or together with the business setup.
+  """
+  OTHER
 }
 """
 Detailed information about a classification result including outcome, label, and title.
@@ -2216,6 +2246,29 @@ type Client {
   values of internal fields that accept staffing agency input.
   """
   customFieldValues: [CustomFieldValue!]!
+}
+"""
+**Experimental.** The client's own price of a pay item on an MSP's copy of its job.
+"""
+type ClientJobPayItemPrice {
+  """
+  The pay item.
+  """
+  payItem: AssignedPayItem!
+  """
+  The client's price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent for
+  percentage pay items, when the client has set no price, and once the client stops sharing its job with the MSP.
+  """
+  amount: DecimalTwo
+  """
+  The client's percentage of a percentage pay item: 20 is 20%. Absent for flat and per-unit pay items, and when
+  the client has set no percentage.
+  """
+  percentage: Percentage
+  """
+  The currency of the amount. Absent when there is no amount.
+  """
+  currency: Currency
 }
 """
 **Experimental.** What the worker is paid and the client pays for a pay item. The prices are per unit of the pay
@@ -2402,6 +2455,10 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   """
   viewerCanSwitchTo: Boolean!
   """
+  **Experimental.** Whether the viewer may save a reminder's message as the company's default, with `saveAsDefaultMessage` on `remindWorkersToBill`.
+  """
+  viewerCanSaveDefaultReminderMessage: Boolean!
+  """
   The company full invite url.
   """
   contactInviteUrl: String
@@ -2424,15 +2481,16 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   """
   owner: User
   """
-  The company's primary business entity, which carries its registration number.
+  The company's primary business entity, which carries its registration number. Null for viewers who neither belong to
+  the company nor work with it, such as a worker hired through a managed service provider reading the end client.
   """
   primaryBusinessEntity: BusinessEntity
   """
-  If the account has active webhooks.
+  If the account has active webhooks. Always false for viewers who are not members of the company.
   """
   hasActiveWebhooks: Boolean!
   """
-  If the account has multiple business entities.
+  If the account has multiple business entities. Always false for viewers who are not members of the company.
   """
   hasMultipleBusinessEntities: Boolean!
   """
@@ -2440,7 +2498,8 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   """
   usedEngagementTypeSetups: [EngagementTypeSetup!]!
   """
-  An identifier associated with the company from an external system.
+  An identifier associated with the company from an external system. Null for viewers other than the company's members
+  and its suppliers.
   """
   externalIdentifier: String
   """
@@ -2448,12 +2507,17 @@ type Company implements Account & HasCompanyInformation & HasCustomFields {
   
   When true, each SA relationship can override the company default (staffingAgencyManagesWorker).
   When false, the company default applies uniformly to all SA relationships.
+  
+  Always false for viewers other than the company's members, its suppliers and the staffing agencies it engages directly.
   """
   recruiterManagesMixedMode: Boolean!
   """
   Whether referral staffing agencies' referral fees for this company's jobs are handled in Worksome.
   
   When false, referral fees are handled outside Worksome, so none can be set on staffing agency relationships, candidate submissions or hires.
+  
+  Always true, the platform default, for viewers other than the company's members, its suppliers and the staffing
+  agencies it engages directly.
   """
   referralFeesAllowed: Boolean!
   """
@@ -3931,13 +3995,27 @@ type Contract {
   """
   A signed URL to download the PDF of the contract. It is `null` when no PDF is stored for the contract.
   
+  The PDF is made after a contract is saved or accepted, so the URL is `null` until it is ready.
+  `pdfStatus` tells whether the PDF is on its way. The hire's `updatedAt` changes when the PDF is stored.
+  
   The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in
   external systems: download the document and store it in your own system.
   
   Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner.
   On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
+  
+  While a change to an offer waits for the client's approval, the worker, or a supplier managing the worker, gets the
+  PDF from before the change, or `null` when there is none.
   """
   pdfUrl: URL
+  """
+  **Experimental.** Whether the PDF of the contract is being made or could not be made. It is `null` when nothing is
+  outstanding: `pdfUrl` then has the PDF, or the contract has none.
+  
+  Null for the same viewers as `pdfUrl`, and for the worker, or a supplier managing the worker, while the offer, or
+  a change to it, waits for the client's approval.
+  """
+  pdfStatus: ContractPdfStatus
   """
   The method of payment over the specified term.
   """
@@ -4206,6 +4284,19 @@ type ContractPaginator {
   A list of Contract items.
   """
   data: [Contract!]!
+}
+"""
+**Experimental.** Why a contract has no up-to-date PDF yet.
+"""
+enum ContractPdfStatus {
+  """
+  The PDF is being made.
+  """
+  PREPARING
+  """
+  The PDF could not be made. Use `retryContractPdf` to try again.
+  """
+  FAILED
 }
 """
 The lifecycle status of a contract within a hire — draft, active, or archived.
@@ -5695,6 +5786,33 @@ input CreateCustomFieldInput {
   options: [CustomFieldCustomFieldOptionInput!]
 }
 """
+The input for creating a custom team role. Exactly one of `company` and `organisation` is required.
+"""
+input CreateCustomTeamRoleInput {
+  """
+  The company the role is for.
+  """
+  company: ID
+  """
+  **Experimental.** The organization that shares the role with its companies. It must be the one its companies take
+  their settings from.
+  """
+  organisation: ID
+  """
+  The name of the role. It must differ from the built-in roles and from the other roles that the company, or a
+  company of the organization, can use. At most 60 characters.
+  """
+  name: String!
+  """
+  What the role is for. At most 255 characters.
+  """
+  description: String
+  """
+  What someone with the role can do. At least one permission.
+  """
+  permissions: [TeamPermission!]!
+}
+"""
 The response from creating a custom timesheet.
 """
 type CreateCustomTimeSheetResponse {
@@ -5783,6 +5901,31 @@ input CreateExpenseInput {
   section of the client account's payment request custom fields).
   """
   customFieldValues: [CustomFieldTypeValueInput!]
+}
+"""
+**Experimental.** The input for creating an expense report.
+"""
+input CreateExpenseReportInput {
+  """
+  The worker the expense report belongs to.
+  """
+  worker: ID!
+  """
+  The hire the expense report is for.
+  """
+  hire: ID
+  """
+  The payment request to attach the expense report to. It must still be editable.
+  """
+  paymentRequest: ID
+  """
+  The title of the expense report.
+  """
+  title: String!
+  """
+  The description of the expense report.
+  """
+  description: String
 }
 """
 An input for creating an export.
@@ -6685,7 +6828,8 @@ type CustomField {
   The custom field related values which were applied on an entity.
   
   Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided.
-  Values on hires, jobs and contracts of the viewer's companies that their team role does not read are left out.
+  Values on records of the viewer's companies that their team role does not read, such as hires, jobs, trusted
+  contacts and staffing agencies, are left out.
   """
   customFieldValues: [CustomFieldValue!]!
   """
@@ -6984,8 +7128,11 @@ type CustomFieldValue {
   user: User
   """
   The entity to which the custom field value is applying to.
+  
+  Null when the viewer cannot read that entity itself, such as a worker reading their value on a client's trusted
+  contact, or when the entity was deleted or is not one of the listed types.
   """
-  appliesTo: SupportsCustomFieldValue!
+  appliesTo: SupportsCustomFieldValue
   """
   The field that the field value is valid for.
   """
@@ -7061,6 +7208,66 @@ enum CustomFieldWorkerInputStage {
   The worker answers before they can accept the contract.
   """
   BEFORE_ACCEPTANCE
+}
+"""
+**Experimental.** A team role a company or organization defined itself: a name for a set of permissions.
+"""
+type CustomTeamRole {
+  """
+  The ID of the role.
+  """
+  id: ID!
+  """
+  The company the role belongs to. Absent when an organization shares the role with its companies.
+  """
+  company: Company
+  """
+  **Experimental.** The organization that shares the role with its companies. Absent when the role belongs to one company.
+  """
+  organisation: Organisation
+  """
+  The name of the role.
+  """
+  name: String!
+  """
+  What the role is for. Absent when none was given.
+  """
+  description: String
+  """
+  What someone with the role can do.
+  """
+  permissions: [TeamPermission!]!
+  """
+  How many people have the role, pending invites included. A shared role counts the people in every company of the
+  organization. Absent when the viewer cannot change the role.
+  """
+  membersCount: Int
+  """
+  **Experimental.** Whether the viewer can change and delete the role. False for a role that the company only uses because its
+  organization shares it.
+  """
+  viewerCanUpdate: Boolean!
+  """
+  When the role was created.
+  """
+  createdAt: DateTime!
+  """
+  When the role was last changed.
+  """
+  updatedAt: DateTime!
+}
+"""
+A paginated list of CustomTeamRole items.
+"""
+type CustomTeamRolePaginator {
+  """
+  Pagination information about the list of items.
+  """
+  paginatorInfo: PaginatorInfo!
+  """
+  A list of CustomTeamRole items.
+  """
+  data: [CustomTeamRole!]!
 }
 """
 Why a whole timesheet file was refused.
@@ -7350,6 +7557,33 @@ input DeleteCustomFieldInput {
   The ID of the custom field to delete.
   """
   customField: ID!
+}
+"""
+The input for deleting a custom team role.
+"""
+input DeleteCustomTeamRoleInput {
+  """
+  The ID of the role.
+  """
+  id: ID!
+}
+"""
+**Experimental.** The input for deleting an expense.
+"""
+input DeleteExpenseInput {
+  """
+  The expense to delete.
+  """
+  id: ID!
+}
+"""
+**Experimental.** The input for deleting an expense report.
+"""
+input DeleteExpenseReportInput {
+  """
+  The expense report to delete.
+  """
+  id: ID!
 }
 """
 The input for deleting a milestone.
@@ -8624,6 +8858,10 @@ type ExpenseReport {
   """
   id: ID!
   """
+  **Experimental.** The unique reference for the expense report.
+  """
+  number: Int!
+  """
   The title of the expense report.
   """
   title: String
@@ -8632,7 +8870,7 @@ type ExpenseReport {
   """
   description: String
   """
-  The total of the expense report.
+  The total of the expense report, in minor units (cents).
   """
   total: Float!
   """
@@ -8643,6 +8881,14 @@ type ExpenseReport {
   The date and time that the expense report was created.
   """
   createdAt: DateTime
+  """
+  **Experimental.** The hire the expense report is for, if any.
+  """
+  hire: Hire
+  """
+  **Experimental.** The payment request the expense report is attached to, if any.
+  """
+  paymentRequest: PaymentRequest
   """
   The expenses on the expense report.
   """
@@ -9201,6 +9447,33 @@ type Hire implements Ownable {
   """
   number: String!
   """
+  **Experimental.** Whether the worker charges VAT on the hire, so expenses and payment requests are entered excluding VAT.
+  False when the worker has deleted their account.
+  """
+  workerChargesVat: Boolean!
+  """
+  **Experimental.** The companies whose expense custom fields apply to the hire: the hire's company and, for a hire supplied to
+  a client through a managed service provider, that client.
+  """
+  customFieldProviderCompanies: [Company!]!
+  """
+  **Experimental.** The market of the hire, which decides the Worksome entity and taxes that apply.
+  """
+  market: MarketCode!
+  """
+  **Experimental.** The fee Worksome charges the worker, as a fraction of the payment request amount, e.g. 0.05 for 5%.
+  
+  Only resolved for viewers on the hire's company, its worker, and the staffing agency that manages the worker's
+  billing.
+  
+  This is only for internal use within the Worksome platform.
+  """
+  workerFee: Float @deprecated(reason: "This is only for internal use within the Worksome platform.")
+  """
+  **Experimental.** Whether the worker is paid through payroll on the hire.
+  """
+  usesPayroll: Boolean!
+  """
   The date the worker last submitted a payment request for this hire. Null if no
   payment request has ever been submitted.
   """
@@ -9284,8 +9557,10 @@ type Hire implements Ownable {
   more ISO 8601 weeks, Monday to Sunday, or a calendar month, from the
   contract's first period, or the one paymentRequestPeriodsStartDate falls in,
   up to and including the current period. A period is cut at the contract's
-  start and end, at paymentRequestPeriodsStartDate, at rate changes and at the
-  start of a billing period of either side. Empty when
+  start and end, at paymentRequestPeriodsStartDate, at rate changes, at the
+  start of a billing period of either side, after the last day that can be
+  billed while a contract change waits for signature, and before and after a
+  payment request that bills only a part of it. Empty when
   requiresPaymentRequestPeriods is false.
   """
   paymentRequestPeriods: [PaymentRequestPeriod!]!
@@ -9756,6 +10031,28 @@ type Hire implements Ownable {
     """
     page: Int
   ): PaymentRequestPaginator!
+  """
+  **Experimental.** The expense reports whose own hire is this hire. `Query.expenseReports` with `hires` also finds
+  reports without a hire through their payment request.
+  
+  The worker sees their own reports unless a staffing agency manages their billing on the hire; that staffing
+  agency sees them instead.
+  """
+  expenseReports(
+    """
+    Only show expense reports for the specified accounts: the worker itself, or staffing agencies that manage
+    the worker's billing. If no accounts are supplied, then all authenticated accounts will be used.
+    """
+    accounts: [ID!]
+    """
+    Limits number of fetched items.
+    """
+    first: Int! = 10
+    """
+    The offset from which items are returned.
+    """
+    page: Int
+  ): ExpenseReportPaginator!
   """
   The milestones for the hire.
   """
@@ -10942,6 +11239,16 @@ type Job implements HasURL {
   an active share of the job, which reads the job's rate there. Anyone else reads an empty list.
   """
   payItems: [PayItemAssignment!]!
+  """
+  **Experimental.** On an MSP's copy of a client job, the client's own price of each pay item the copy offers or
+  can offer: the client job's, or the catalogue's for a pay item the client job does not offer. A percentage the
+  client job leaves empty is the catalogue's too. The copy itself stores no prices, and staffing agencies set
+  their own price of a flat or per-unit pay item. Empty for any other job, and while the client has pay items
+  switched off.
+  
+  Readable only by the MSP that owns the copy. Anyone else reads an empty list.
+  """
+  clientJobPayItemPrices: [ClientJobPayItemPrice!]!
   """
   **Experimental.** The pay items this job can offer. On an MSP's copy of a client job,
   these are the client's. The list is empty once the client job is deleted, and holds only the pay
@@ -12728,6 +13035,18 @@ type Mutation {
     input: ReviewRightToWorkDocumentInput!
   ): ComplianceDataRestrictedDocument!
   """
+  **Experimental.** Try again to make the PDF of a contract whose `pdfStatus` is `FAILED`.
+  
+  The PDF is made in the background, so read `pdfStatus` until it is `null`. A contract whose PDF did not fail is
+  returned unchanged. All parties who can see the contract can use this mutation.
+  """
+  retryContractPdf(
+    """
+    The input required for making the PDF of a contract again.
+    """
+    input: RetryContractPdfInput!
+  ): Contract!
+  """
   Create a custom field.
   """
   createCustomField(
@@ -12783,6 +13102,45 @@ type Mutation {
     """
     input: UpdateWorkerCustomFieldValuesInput!
   ): UpdateWorkerCustomFieldValuesPayload!
+  """
+  **Experimental.** Create a team role for a company, or one that an organization shares with its companies.
+  
+  Requires full access to the company or organization (the account owner or an administrator). Refused with
+  `TEAM_ROLE_LIMIT_REACHED` when it has 50 roles of its own.
+  """
+  createCustomTeamRole(
+    """
+    The role to create.
+    """
+    input: CreateCustomTeamRoleInput!
+  ): CustomTeamRole!
+  """
+  **Experimental.** Change a team role a company or organization defined itself. Everyone with the role gets the
+  new permissions at once, in every company that uses it.
+  
+  Requires full access to the company or organization that owns the role (the account owner or an administrator).
+  """
+  updateCustomTeamRole(
+    """
+    The changes to the role. Fields that are left out keep their value.
+    """
+    input: UpdateCustomTeamRoleInput!
+  ): CustomTeamRole!
+  """
+  **Experimental.** Delete a team role a company or organization defined itself.
+  
+  Requires full access to the company or organization that owns the role (the account owner or an administrator).
+  Refused while the role is in use in any company:
+  with `TEAM_ROLE_ASSIGNED_TO_MEMBERS` when team members or pending invites have it, with
+  `TEAM_ROLE_DEFAULT_FOR_DOMAIN` when it is the default role of a team domain, and with
+  `TEAM_ROLE_MAPPED_IN_SSO` when the single sign-on settings give it to a group.
+  """
+  deleteCustomTeamRole(
+    """
+    The role to delete.
+    """
+    input: DeleteCustomTeamRoleInput!
+  ): CustomTeamRole!
   """
   Check a file uploaded to a document-checked custom field with AI. Call it once the file is uploaded,
   before saving the field value, so the uploader sees the result straight away. A file is only checked
@@ -12871,6 +13229,15 @@ type Mutation {
     input: UpdateExpenseInput!
   ): Expense!
   """
+  **Experimental.** Delete an expense line item and its files.
+  """
+  deleteExpense(
+    """
+    The expense to delete.
+    """
+    input: DeleteExpenseInput!
+  ): Expense!
+  """
   Read a receipt or invoice with AI, to fill in an expense. Call it once the file is uploaded, before
   saving the expense. Each call sends the file to the model, so nothing is cached: call it once per file.
   A document that cannot be read comes back with `readable: false`, never as an error. Limited to 30
@@ -12882,6 +13249,33 @@ type Mutation {
     """
     input: ReadExpenseDocumentInput!
   ): ExpenseDocumentReading!
+  """
+  **Experimental.** Create an expense report for a worker.
+  """
+  createExpenseReport(
+    """
+    The details of the expense report to create.
+    """
+    input: CreateExpenseReportInput!
+  ): ExpenseReport!
+  """
+  **Experimental.** Update an expense report.
+  """
+  updateExpenseReport(
+    """
+    The details of the expense report to update.
+    """
+    input: UpdateExpenseReportInput!
+  ): ExpenseReport!
+  """
+  **Experimental.** Delete an expense report and its expenses.
+  """
+  deleteExpenseReport(
+    """
+    The expense report to delete.
+    """
+    input: DeleteExpenseReportInput!
+  ): ExpenseReport!
   """
   Generate temporary upload URLs for files for the given account.
   
@@ -12986,6 +13380,15 @@ type Mutation {
     """
     input: CancelHireInput!
   ): Hire!
+  """
+  **Experimental.** Remind the workers on active hires to submit a payment request, with a message in each hire's conversation.
+  """
+  remindWorkersToBill(
+    """
+    The hires and the message to send.
+    """
+    input: RemindWorkersToBillInput!
+  ): [Hire!]!
   """
   Attribute a recruiter to a hire.
   
@@ -15156,6 +15559,12 @@ type PaymentRequest {
   """
   legacyTimesheet: LegacyTimesheet @deprecated(reason: "This is only for internal use. Please use `PaymentRequest.timesheet` instead.")
   """
+  **Experimental.** The legacy timesheet as it was entered: spreadsheet rows as JSON, or text.
+  
+  This is only for internal use within the Worksome platform.
+  """
+  legacyTimesheetData: String @deprecated(reason: "This is only for internal use. Please use `PaymentRequest.timesheet` instead.")
+  """
   An external identifier for the payment request, used to reference it in external systems.
   """
   externalIdentifier: String
@@ -15180,6 +15589,38 @@ type PaymentRequest {
   Empty for viewers other than the company, the staffing agency and the supplier company of the payment request.
   """
   fees: [Fee!]!
+  """
+  **Experimental.** Whether the payment request can still be edited: it is not approved, rejected or cancelled, and neither is the
+  client-side payment request derived from it.
+  """
+  canBeEdited: Boolean!
+  """
+  **Experimental.** Whether one of the viewer's accounts may create and edit payment requests on the hire of this payment request.
+  """
+  viewerCanManage: Boolean!
+  """
+  **Experimental.** The invoices the viewer issued or received for this payment request when it is paid outside Worksome.
+  """
+  invoices: [Invoice!]!
+  """
+  **Experimental.** The progress of the payment request towards the worker being paid, as it is shown to the worker.
+  Empty for viewers other than the worker and whoever fills in the payment request.
+  
+  This is only for internal use within the Worksome platform.
+  """
+  timeline: [PaymentRequestTimelineStep!]! @deprecated(reason: "This is only for internal use: it returns translated, display-formatted text.")
+  """
+  **Experimental.** The tax lines added to the payment request.
+  """
+  taxLines: [PaymentRequestTaxLine!]!
+  """
+  **Experimental.** Whether a timesheet (see `PaymentRequest.timesheet`) is attached to the payment request.
+  """
+  hasTimesheet: Boolean!
+  """
+  **Experimental.** Whether a legacy timesheet, or a file with the hours worked, is attached to the payment request.
+  """
+  hasLegacyTimesheet: Boolean!
   """
   **Experimental.** The pay items charged on this payment request, in the order they were added, as they
   were entered: the quantity of each pay item and what it adds. A percentage pay item's price is its
@@ -15378,6 +15819,10 @@ input PaymentRequestOrderByClauseInput {
 The columns that the payment requests list can be ordered by.
 """
 enum PaymentRequestOrderByColumn {
+  """
+  The date and time that the payment request was created
+  """
+  CREATED_AT
   """
   The date and time that the payment request was submitted
   """
@@ -15578,6 +16023,48 @@ enum PaymentRequestStatus {
   Rejected
   """
   REJECTED
+}
+"""
+**Experimental.** A tax line on a payment request.
+"""
+type PaymentRequestTaxLine {
+  """
+  **Experimental.** The terminology for the tax line.
+  """
+  terminology: String!
+  """
+  **Experimental.** The rate of tax, as a percentage.
+  """
+  rate: Float!
+}
+"""
+**Experimental.** A step towards the worker being paid for a payment request.
+"""
+type PaymentRequestTimelineStep {
+  """
+  **Experimental.** The name of the step.
+  """
+  name: String!
+  """
+  **Experimental.** A description of the step.
+  """
+  description: String!
+  """
+  **Experimental.** The date the step was reached, formatted for display.
+  """
+  date: String
+  """
+  **Experimental.** Whether the step has been reached.
+  """
+  completed: Boolean!
+  """
+  **Experimental.** Whether the step failed, such as a rejected or cancelled payment request.
+  """
+  failed: Boolean!
+  """
+  **Experimental.** Whether the step is overdue.
+  """
+  overdue: Boolean!
 }
 """
 The basis for a payment request — time-based (hours/days), a fixed amount, or expenses.
@@ -16226,6 +16713,11 @@ type Query {
     id: ID!
   ): CustomField
   """
+  **Experimental.** Get every permission a custom team role can include, grouped by the part of the platform it
+  belongs to. The list is the same for every company.
+  """
+  teamPermissionOptions: [TeamPermissionOption!]!
+  """
   The check of a file on a document-checked custom field, or null when it has not been checked. A check
   belongs to the field and the file. If the file is attached to more than one record, the rules on the
   hire and the holder's name use the first; read `documentCheck` on a custom field value for the result
@@ -16472,7 +16964,8 @@ type Query {
   """
   Get the distinct list of business setups represented among the authenticated
   user's trusted contacts (talent pool). Used to populate the "business setup"
-  filter so it only offers setups that workers actually have.
+  filter so it only offers setups that workers actually have. Leaves out workers whose business entity the user
+  cannot read.
   """
   trustedContactBusinessSetups: [TrustedContactBusinessSetup!]!
   """
@@ -17278,6 +17771,29 @@ type Query {
     page: Int
   ): CustomFieldPaginator!
   """
+  **Experimental.** Get the team roles that companies and organizations defined themselves, by name.
+  
+  Lists only the accounts whose own team gives the signed-in user full access (the account owner or an
+  administrator). A company also lists the roles its organization shares with it. The built-in roles, such as
+  administrator, are not included.
+  """
+  customTeamRoles(
+    """
+    Supply which companies and organizations to see roles for.
+    
+    If no accounts are supplied, then all authenticated accounts will be used.
+    """
+    accounts: [ID!]
+    """
+    Limits number of fetched items.
+    """
+    first: Int! = 10
+    """
+    The offset from which items are returned.
+    """
+    page: Int
+  ): CustomTeamRolePaginator!
+  """
   Get a list of employments.
   """
   employments(
@@ -17342,6 +17858,35 @@ type Query {
     """
     page: Int
   ): EmploymentPaginator!
+  """
+  **Experimental.** Get a worker's expense reports.
+  
+  A worker sees their own reports, except on hires where a staffing agency manages their billing; that
+  staffing agency sees the worker's reports on those hires instead.
+  """
+  expenseReports(
+    """
+    The worker the expense reports belong to.
+    """
+    worker: ID!
+    """
+    Only show expense reports for the specified hires.
+    """
+    hires: [ID!]
+    """
+    Only show expense reports for the specified accounts: the worker itself, or staffing agencies that manage
+    the worker's billing. If no accounts are supplied, then all authenticated accounts will be used.
+    """
+    accounts: [ID!]
+    """
+    Limits number of fetched items.
+    """
+    first: Int! = 10
+    """
+    The offset from which items are returned.
+    """
+    page: Int
+  ): ExpenseReportPaginator!
   """
   Get a list of files.
   """
@@ -17505,6 +18050,10 @@ type Query {
     Only show hires that can be selected when creating a payment request.
     """
     eligibleForPaymentRequests: Boolean
+    """
+    Only show hires whose company accepts expense reports (true) or does not (false).
+    """
+    expensable: Boolean
     """
     Only show hires that belong to one or more specific jobs.
     """
@@ -18012,6 +18561,10 @@ type Query {
     """
     hasTimesheet: Boolean
     """
+    Only show payment requests billed to the specified companies. An empty list returns no payment requests.
+    """
+    companies: [ID!]
+    """
     Only show payment requests for the specified jobs.
     """
     jobs: [ID!]
@@ -18340,7 +18893,8 @@ type Query {
     """
     markets: [MarketCode!]
     """
-    Filter contacts by market and optionally narrow by specific regions.
+    Filter contacts by market and optionally narrow by specific regions. A region only matches workers whose
+    address the viewer can read, as on `Worker.address`.
     """
     contactRegions: MarketRegionInput
     """
@@ -18348,7 +18902,8 @@ type Query {
     """
     countries: [String!]
     """
-    Supply a list of states to filter workers in specific states.
+    Supply a list of states to filter workers in specific states. Only matches workers whose address the viewer
+    can read, as on `Worker.address`.
     """
     states: [String!]
     """
@@ -18369,7 +18924,8 @@ type Query {
     """
     origin: TrustedContactOrigin
     """
-    Filter contacts by whether they have staffing agency ownership or not.
+    Filter contacts by whether they have staffing agency ownership or not. Only counts hires the viewer can read,
+    as on `Worker.hiresWithAttribution`.
     """
     staffingAgencyStatus: TrustedContactStaffingAgencyStatus
     """
@@ -18377,15 +18933,19 @@ type Query {
     """
     managedStatus: TrustedContactManagedStatus
     """
-    Filter contacts by whether they have been previously hired or not.
+    Filter contacts by whether they have been previously hired or not. Only counts hires at companies whose talent
+    pool the viewer can see, and other hires the viewer can read. A contact whose hires are all hidden from the
+    viewer counts as not previously hired.
     """
     hireHistory: HireHistoryFilterInput
     """
-    Filter contacts by whether they are currently hired or not.
+    Filter contacts by whether they are currently hired or not. Only counts hires the viewer can read, as on
+    `Worker.hires`: a contact whose active hires are all hidden from the viewer counts as not currently hired.
     """
     hireStatus: HireStatusFilterInput
     """
-    Supply a list of business entities to filter workers by.
+    Supply a list of business entities to filter workers by. Only matches workers whose business entity the viewer
+    can read, as on `Worker.primaryBusinessEntity`.
     """
     businessSetup: [BusinessEntityType!]
     """
@@ -18407,7 +18967,8 @@ type Query {
     """
     createdAtDateRange: DateRangeInput
     """
-    Filter contacts by their VerifiedWorkerCompliance review state.
+    Filter contacts by their VerifiedWorkerCompliance review state. Only matches contacts of companies where the
+    viewer can view the compliance tracker.
     """
     verifiedWorkerReview: VerifiedWorkerReviewFilterInput
     """
@@ -18446,7 +19007,8 @@ type Query {
     """
     markets: [MarketCode!]
     """
-    Filter contacts by market and optionally narrow by specific regions.
+    Filter contacts by market and optionally narrow by specific regions. A region only matches workers whose
+    address the viewer can read, as on `Worker.address`.
     """
     contactRegions: MarketRegionInput
     """
@@ -18454,7 +19016,8 @@ type Query {
     """
     countries: [String!]
     """
-    Supply a list of states to filter workers in specific states.
+    Supply a list of states to filter workers in specific states. Only matches workers whose address the viewer
+    can read, as on `Worker.address`.
     """
     states: [String!]
     """
@@ -18475,7 +19038,8 @@ type Query {
     """
     origin: TrustedContactOrigin
     """
-    Filter contacts by whether they have staffing agency ownership or not.
+    Filter contacts by whether they have staffing agency ownership or not. Only counts hires the viewer can read,
+    as on `Worker.hiresWithAttribution`.
     """
     staffingAgencyStatus: TrustedContactStaffingAgencyStatus
     """
@@ -18483,15 +19047,19 @@ type Query {
     """
     managedStatus: TrustedContactManagedStatus
     """
-    Filter contacts by whether they have been previously hired or not.
+    Filter contacts by whether they have been previously hired or not. Only counts hires at companies whose talent
+    pool the viewer can see, and other hires the viewer can read. A contact whose hires are all hidden from the
+    viewer counts as not previously hired.
     """
     hireHistory: HireHistoryFilterInput
     """
-    Filter contacts by whether they are currently hired or not.
+    Filter contacts by whether they are currently hired or not. Only counts hires the viewer can read, as on
+    `Worker.hires`: a contact whose active hires are all hidden from the viewer counts as not currently hired.
     """
     hireStatus: HireStatusFilterInput
     """
-    Supply a list of business entities to filter workers by.
+    Supply a list of business entities to filter workers by. Only matches workers whose business entity the viewer
+    can read, as on `Worker.primaryBusinessEntity`.
     """
     businessSetup: [BusinessEntityType!]
     """
@@ -19241,6 +19809,24 @@ type RejectedCustomTimesheetRegistration {
   message: String!
 }
 """
+**Experimental.** The input for reminding workers to submit a payment request.
+"""
+input RemindWorkersToBillInput {
+  """
+  The hires whose workers to remind.
+  """
+  hires: [ID!]!
+  """
+  A message added to the reminder.
+  """
+  message: String
+  """
+  Whether to save the message as each hire's company's default reminder message. Requires the `edit-account-setup`
+  permission on every hire's company; without it, no reminder is sent.
+  """
+  saveAsDefaultMessage: Boolean = false
+}
+"""
 An input for removing a job share.
 """
 input RemoveJobShareInput {
@@ -19324,6 +19910,15 @@ input RepricePayItemInput {
   The date the new price takes effect. Cannot be in the past.
   """
   effectiveAt: Date!
+}
+"""
+**Experimental.** The input object used for making the PDF of a contract again.
+"""
+input RetryContractPdfInput {
+  """
+  The ID of the contract.
+  """
+  contract: ID!
 }
 """
 The input for retrying a webhook event.
@@ -20328,6 +20923,229 @@ input TaxLineInput {
   terminology: String!
 }
 """
+A permission a company can include in a custom team role.
+"""
+enum TeamPermission {
+  """
+  Access to all job posts on company account.
+  """
+  ACCESS_ALL_JOBS
+  """
+  Create new jobs.
+  """
+  CREATE_JOBS
+  """
+  Edit or remove jobs.
+  """
+  EDIT_JOBS
+  """
+  Manage job budgets.
+  """
+  MANAGE_JOB_BUDGETS
+  """
+  Add own notes on jobs.
+  """
+  JOB_NOTES
+  """
+  Participate in conversations with freelancers.
+  """
+  PARTICIPATE_DIALOG
+  """
+  Access to all hires on company account.
+  """
+  ACCESS_ALL_HIRES
+  """
+  View hires and contract details.
+  """
+  VIEW_HIRES
+  """
+  Accept bid and make a contract or remove a contract.
+  """
+  MANAGE_CONTRACTS
+  """
+  Access all projects.
+  """
+  ACCESS_ALL_PROJECTS
+  """
+  Create new projects.
+  """
+  CREATE_PROJECTS
+  """
+  Edit or remove projects.
+  """
+  MANAGE_PROJECTS
+  """
+  Manage trusted contacts.
+  """
+  MANAGE_CONTACTS
+  """
+  Access Talent Pool.
+  """
+  ACCESS_TALENT_POOL
+  """
+  Save freelancers as favourites.
+  """
+  LIKE_FREELANCERS
+  """
+  Add or remove reviews on hired freelancers.
+  """
+  MANAGE_REVIEWS
+  """
+  Manage staffing agency relations.
+  """
+  MANAGE_RECRUITERS
+  """
+  Approve and pay payment requests.
+  """
+  MANAGE_BILLS
+  """
+  Access to account insights.
+  """
+  ACCESS_INSIGHTS
+  """
+  Access and create data exports.
+  """
+  MANAGE_DATA_EXPORTS
+  """
+  Manage and override compliance.
+  """
+  MANAGE_COMPLIANCE
+  """
+  View read-only Compliance Tracker summary (MSP account only).
+  """
+  VIEW_COMPLIANCE_TRACKER
+  """
+  Edit Compliance Tracker, view sensitive worker compliance data and approve or reject workers (MSP account only).
+  """
+  MANAGE_COMPLIANCE_TRACKER
+  """
+  Access documents.
+  """
+  ACCESS_DOCUMENTS
+  """
+  Manage account documents bank.
+  """
+  MANAGE_DOCUMENTS
+  """
+  Create new approval workflows.
+  """
+  CREATE_APPROVALS
+  """
+  Edit or remove approval workflows.
+  """
+  MANAGE_APPROVALS
+  """
+  Create new user group.
+  """
+  CREATE_USER_GROUPS
+  """
+  Edit or remove user groups.
+  """
+  MANAGE_USER_GROUPS
+  """
+  Edit account settings.
+  """
+  EDIT_ACCOUNT_SETUP
+  """
+  See team members.
+  """
+  ACCESS_TEAM_MEMBERS
+  """
+  Manage team members.
+  """
+  MANAGE_TEAM_MEMBERS
+  """
+  Create new webhooks.
+  """
+  CREATE_WEBHOOKS
+  """
+  Edit or remove webhooks.
+  """
+  MANAGE_WEBHOOKS
+  """
+  Access shared jobs as supplier.
+  """
+  ACCESS_SHARED_JOBS
+  """
+  Manage candidates as supplier.
+  """
+  MANAGE_CANDIDATES
+  """
+  Access placements as supplier.
+  """
+  ACCESS_PLACEMENTS
+  """
+  Access payment requests as supplier.
+  """
+  ACCESS_BILLS
+}
+"""
+The part of the platform a team permission belongs to.
+"""
+enum TeamPermissionGroup {
+  """
+  Jobs and conversations with candidates.
+  """
+  JOBS
+  """
+  Hires and their contracts.
+  """
+  HIRES
+  """
+  Projects.
+  """
+  PROJECTS
+  """
+  Trusted contacts, the talent pool and staffing agencies.
+  """
+  TALENT
+  """
+  Payment requests and reporting.
+  """
+  FINANCE
+  """
+  Compliance of workers.
+  """
+  COMPLIANCE
+  """
+  Documents.
+  """
+  DOCUMENTS
+  """
+  Approval workflows and the user groups they use.
+  """
+  APPROVALS
+  """
+  The company account, its team and its integrations.
+  """
+  ACCOUNT
+  """
+  Work the company does as a supplier to other companies.
+  """
+  SUPPLIER
+}
+"""
+**Experimental.** A permission a custom team role can include.
+"""
+type TeamPermissionOption {
+  """
+  The permission.
+  """
+  permission: TeamPermission!
+  """
+  What the permission lets someone do, in the user's language. For display only: the text can change.
+  """
+  label: String!
+  """
+  The part of the platform the permission belongs to.
+  """
+  group: TeamPermissionGroup!
+  """
+  The name of the group, in the user's language. For display only: the text can change.
+  """
+  groupLabel: String!
+}
+"""
 The details for a temporary file upload.
 """
 type TemporaryFileUploadResponse {
@@ -21132,7 +21950,7 @@ enum TrustedContactOrderByColumn {
   """
   WORKER_COUNTRY
   """
-  The business setup of the worker.
+  The business setup of the worker. A worker whose business setup the viewer cannot read sorts as having none.
   """
   WORKER_BUSINESS_SETUP
   """
@@ -21148,7 +21966,7 @@ enum TrustedContactOrderByColumn {
   """
   WORKER_STATUS_UPDATED
   """
-  Sort by the right to work verification status on the worker.
+  Sort by the right to work verification status on the worker. A worker whose right to work the viewer cannot read sorts as having none.
   """
   WORKER_RTW_VERIFICATION
   """
@@ -21580,6 +22398,28 @@ input UpdateCustomFieldInput {
   options: [CustomFieldCustomFieldOptionInput!]
 }
 """
+The input for changing a custom team role.
+"""
+input UpdateCustomTeamRoleInput {
+  """
+  The ID of the role.
+  """
+  id: ID!
+  """
+  The name of the role. It must differ from the built-in roles and from the other roles that the company, or a
+  company of the organization, can use. At most 60 characters.
+  """
+  name: String
+  """
+  What the role is for. At most 255 characters. Null removes it.
+  """
+  description: String
+  """
+  What someone with the role can do. Replaces the current list, and needs at least one permission.
+  """
+  permissions: [TeamPermission!]
+}
+"""
 The input for updating an expense.
 """
 input UpdateExpenseInput {
@@ -21612,6 +22452,32 @@ input UpdateExpenseInput {
   section of the client account's payment request custom fields).
   """
   customFieldValues: [CustomFieldTypeValueInput!]
+}
+"""
+**Experimental.** The input for updating an expense report.
+"""
+input UpdateExpenseReportInput {
+  """
+  The expense report to update.
+  """
+  id: ID!
+  """
+  The title of the expense report.
+  """
+  title: String!
+  """
+  The description of the expense report.
+  """
+  description: String
+  """
+  The hire the expense report is for. Leave out to keep the current hire; it can't be set to null.
+  """
+  hire: ID
+  """
+  The payment request to attach the expense report to. It must still be editable. Leave out to keep the
+  current payment request; it can't be set to null.
+  """
+  paymentRequest: ID
 }
 """
 **Experimental.** The input object used for updating a hire. Fields left out keep their value.
@@ -22341,8 +23207,11 @@ The payload returned after updating custom field values as a worker.
 type UpdateWorkerCustomFieldValuesPayload {
   """
   The updated fieldable entity.
+  
+  Null when the viewer can fill in its custom fields but cannot read the entity itself, such as a worker updating
+  a client's trusted contact. `customFieldValues` holds the result in every case.
   """
-  fieldable: SupportsCustomFieldValue!
+  fieldable: SupportsCustomFieldValue
   """
   The updated field values.
   """

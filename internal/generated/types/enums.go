@@ -502,6 +502,27 @@ func ValidClassificationResult() []ClassificationResult {
 	}
 }
 
+// ClassificationResultBlockedReason — Why a classification result cannot be created yet.
+type ClassificationResultBlockedReason string
+
+const (
+	// ClassificationResultBlockedReasonUnansweredQuestions — Questions in the questionnaire of this classification have no answer yet.
+	ClassificationResultBlockedReasonUnansweredQuestions ClassificationResultBlockedReason = "UNANSWERED_QUESTIONS"
+	// ClassificationResultBlockedReasonBusinessSetup — Every question is answered, and only the worker's business setup, which does not fit the engagement type of the hire, is in the way.
+	ClassificationResultBlockedReasonBusinessSetup ClassificationResultBlockedReason = "BUSINESS_SETUP"
+	// ClassificationResultBlockedReasonOther — Something else on the hire is in the way, on its own or together with the business setup.
+	ClassificationResultBlockedReasonOther ClassificationResultBlockedReason = "OTHER"
+)
+
+// ValidClassificationResultBlockedReason returns all valid values for ClassificationResultBlockedReason.
+func ValidClassificationResultBlockedReason() []ClassificationResultBlockedReason {
+	return []ClassificationResultBlockedReason{
+		ClassificationResultBlockedReasonUnansweredQuestions,
+		ClassificationResultBlockedReasonBusinessSetup,
+		ClassificationResultBlockedReasonOther,
+	}
+}
+
 // ClassificationStatus — The status of a worker classification (e.g. IR35) on a hire, from initial questionnaire through to acceptance.
 type ClassificationStatus string
 
@@ -1129,6 +1150,24 @@ func ValidContractDocType() []ContractDocType {
 		ContractDocTypeGeneric,
 		ContractDocTypeOnboarding,
 		ContractDocTypeStaffingAgencyOnboarding,
+	}
+}
+
+// ContractPdfStatus — **Experimental.** Why a contract has no up-to-date PDF yet.
+type ContractPdfStatus string
+
+const (
+	// ContractPdfStatusPreparing — The PDF is being made.
+	ContractPdfStatusPreparing ContractPdfStatus = "PREPARING"
+	// ContractPdfStatusFailed — The PDF could not be made. Use 'retryContractPdf' to try again.
+	ContractPdfStatusFailed ContractPdfStatus = "FAILED"
+)
+
+// ValidContractPdfStatus returns all valid values for ContractPdfStatus.
+func ValidContractPdfStatus() []ContractPdfStatus {
+	return []ContractPdfStatus{
+		ContractPdfStatusPreparing,
+		ContractPdfStatusFailed,
 	}
 }
 
@@ -4039,6 +4078,8 @@ func ValidPaymentRequestLineType() []PaymentRequestLineType {
 type PaymentRequestOrderByColumn string
 
 const (
+	// PaymentRequestOrderByColumnCreatedAt — The date and time that the payment request was created
+	PaymentRequestOrderByColumnCreatedAt PaymentRequestOrderByColumn = "CREATED_AT"
 	// PaymentRequestOrderByColumnIssuedAt — The date and time that the payment request was submitted
 	PaymentRequestOrderByColumnIssuedAt PaymentRequestOrderByColumn = "ISSUED_AT"
 	// PaymentRequestOrderByColumnUpdatedAt — The date and time that the payment request was last changed
@@ -4054,6 +4095,7 @@ const (
 // ValidPaymentRequestOrderByColumn returns all valid values for PaymentRequestOrderByColumn.
 func ValidPaymentRequestOrderByColumn() []PaymentRequestOrderByColumn {
 	return []PaymentRequestOrderByColumn{
+		PaymentRequestOrderByColumnCreatedAt,
 		PaymentRequestOrderByColumnIssuedAt,
 		PaymentRequestOrderByColumnUpdatedAt,
 		PaymentRequestOrderByColumnPriority,
@@ -4716,6 +4758,174 @@ func ValidSupplierClientOrderByColumn() []SupplierClientOrderByColumn {
 	}
 }
 
+// TeamPermission — A permission a company can include in a custom team role.
+type TeamPermission string
+
+const (
+	// TeamPermissionAccessAllJobs — Access to all job posts on company account.
+	TeamPermissionAccessAllJobs TeamPermission = "ACCESS_ALL_JOBS"
+	// TeamPermissionCreateJobs — Create new jobs.
+	TeamPermissionCreateJobs TeamPermission = "CREATE_JOBS"
+	// TeamPermissionEditJobs — Edit or remove jobs.
+	TeamPermissionEditJobs TeamPermission = "EDIT_JOBS"
+	// TeamPermissionManageJobBudgets — Manage job budgets.
+	TeamPermissionManageJobBudgets TeamPermission = "MANAGE_JOB_BUDGETS"
+	// TeamPermissionJobNotes — Add own notes on jobs.
+	TeamPermissionJobNotes TeamPermission = "JOB_NOTES"
+	// TeamPermissionParticipateDialog — Participate in conversations with freelancers.
+	TeamPermissionParticipateDialog TeamPermission = "PARTICIPATE_DIALOG"
+	// TeamPermissionAccessAllHires — Access to all hires on company account.
+	TeamPermissionAccessAllHires TeamPermission = "ACCESS_ALL_HIRES"
+	// TeamPermissionViewHires — View hires and contract details.
+	TeamPermissionViewHires TeamPermission = "VIEW_HIRES"
+	// TeamPermissionManageContracts — Accept bid and make a contract or remove a contract.
+	TeamPermissionManageContracts TeamPermission = "MANAGE_CONTRACTS"
+	// TeamPermissionAccessAllProjects — Access all projects.
+	TeamPermissionAccessAllProjects TeamPermission = "ACCESS_ALL_PROJECTS"
+	// TeamPermissionCreateProjects — Create new projects.
+	TeamPermissionCreateProjects TeamPermission = "CREATE_PROJECTS"
+	// TeamPermissionManageProjects — Edit or remove projects.
+	TeamPermissionManageProjects TeamPermission = "MANAGE_PROJECTS"
+	// TeamPermissionManageContacts — Manage trusted contacts.
+	TeamPermissionManageContacts TeamPermission = "MANAGE_CONTACTS"
+	// TeamPermissionAccessTalentPool — Access Talent Pool.
+	TeamPermissionAccessTalentPool TeamPermission = "ACCESS_TALENT_POOL"
+	// TeamPermissionLikeFreelancers — Save freelancers as favourites.
+	TeamPermissionLikeFreelancers TeamPermission = "LIKE_FREELANCERS"
+	// TeamPermissionManageReviews — Add or remove reviews on hired freelancers.
+	TeamPermissionManageReviews TeamPermission = "MANAGE_REVIEWS"
+	// TeamPermissionManageRecruiters — Manage staffing agency relations.
+	TeamPermissionManageRecruiters TeamPermission = "MANAGE_RECRUITERS"
+	// TeamPermissionManageBills — Approve and pay payment requests.
+	TeamPermissionManageBills TeamPermission = "MANAGE_BILLS"
+	// TeamPermissionAccessInsights — Access to account insights.
+	TeamPermissionAccessInsights TeamPermission = "ACCESS_INSIGHTS"
+	// TeamPermissionManageDataExports — Access and create data exports.
+	TeamPermissionManageDataExports TeamPermission = "MANAGE_DATA_EXPORTS"
+	// TeamPermissionManageCompliance — Manage and override compliance.
+	TeamPermissionManageCompliance TeamPermission = "MANAGE_COMPLIANCE"
+	// TeamPermissionViewComplianceTracker — View read-only Compliance Tracker summary (MSP account only).
+	TeamPermissionViewComplianceTracker TeamPermission = "VIEW_COMPLIANCE_TRACKER"
+	// TeamPermissionManageComplianceTracker — Edit Compliance Tracker, view sensitive worker compliance data and approve or reject workers (MSP account only).
+	TeamPermissionManageComplianceTracker TeamPermission = "MANAGE_COMPLIANCE_TRACKER"
+	// TeamPermissionAccessDocuments — Access documents.
+	TeamPermissionAccessDocuments TeamPermission = "ACCESS_DOCUMENTS"
+	// TeamPermissionManageDocuments — Manage account documents bank.
+	TeamPermissionManageDocuments TeamPermission = "MANAGE_DOCUMENTS"
+	// TeamPermissionCreateApprovals — Create new approval workflows.
+	TeamPermissionCreateApprovals TeamPermission = "CREATE_APPROVALS"
+	// TeamPermissionManageApprovals — Edit or remove approval workflows.
+	TeamPermissionManageApprovals TeamPermission = "MANAGE_APPROVALS"
+	// TeamPermissionCreateUserGroups — Create new user group.
+	TeamPermissionCreateUserGroups TeamPermission = "CREATE_USER_GROUPS"
+	// TeamPermissionManageUserGroups — Edit or remove user groups.
+	TeamPermissionManageUserGroups TeamPermission = "MANAGE_USER_GROUPS"
+	// TeamPermissionEditAccountSetup — Edit account settings.
+	TeamPermissionEditAccountSetup TeamPermission = "EDIT_ACCOUNT_SETUP"
+	// TeamPermissionAccessTeamMembers — See team members.
+	TeamPermissionAccessTeamMembers TeamPermission = "ACCESS_TEAM_MEMBERS"
+	// TeamPermissionManageTeamMembers — Manage team members.
+	TeamPermissionManageTeamMembers TeamPermission = "MANAGE_TEAM_MEMBERS"
+	// TeamPermissionCreateWebhooks — Create new webhooks.
+	TeamPermissionCreateWebhooks TeamPermission = "CREATE_WEBHOOKS"
+	// TeamPermissionManageWebhooks — Edit or remove webhooks.
+	TeamPermissionManageWebhooks TeamPermission = "MANAGE_WEBHOOKS"
+	// TeamPermissionAccessSharedJobs — Access shared jobs as supplier.
+	TeamPermissionAccessSharedJobs TeamPermission = "ACCESS_SHARED_JOBS"
+	// TeamPermissionManageCandidates — Manage candidates as supplier.
+	TeamPermissionManageCandidates TeamPermission = "MANAGE_CANDIDATES"
+	// TeamPermissionAccessPlacements — Access placements as supplier.
+	TeamPermissionAccessPlacements TeamPermission = "ACCESS_PLACEMENTS"
+	// TeamPermissionAccessBills — Access payment requests as supplier.
+	TeamPermissionAccessBills TeamPermission = "ACCESS_BILLS"
+)
+
+// ValidTeamPermission returns all valid values for TeamPermission.
+func ValidTeamPermission() []TeamPermission {
+	return []TeamPermission{
+		TeamPermissionAccessAllJobs,
+		TeamPermissionCreateJobs,
+		TeamPermissionEditJobs,
+		TeamPermissionManageJobBudgets,
+		TeamPermissionJobNotes,
+		TeamPermissionParticipateDialog,
+		TeamPermissionAccessAllHires,
+		TeamPermissionViewHires,
+		TeamPermissionManageContracts,
+		TeamPermissionAccessAllProjects,
+		TeamPermissionCreateProjects,
+		TeamPermissionManageProjects,
+		TeamPermissionManageContacts,
+		TeamPermissionAccessTalentPool,
+		TeamPermissionLikeFreelancers,
+		TeamPermissionManageReviews,
+		TeamPermissionManageRecruiters,
+		TeamPermissionManageBills,
+		TeamPermissionAccessInsights,
+		TeamPermissionManageDataExports,
+		TeamPermissionManageCompliance,
+		TeamPermissionViewComplianceTracker,
+		TeamPermissionManageComplianceTracker,
+		TeamPermissionAccessDocuments,
+		TeamPermissionManageDocuments,
+		TeamPermissionCreateApprovals,
+		TeamPermissionManageApprovals,
+		TeamPermissionCreateUserGroups,
+		TeamPermissionManageUserGroups,
+		TeamPermissionEditAccountSetup,
+		TeamPermissionAccessTeamMembers,
+		TeamPermissionManageTeamMembers,
+		TeamPermissionCreateWebhooks,
+		TeamPermissionManageWebhooks,
+		TeamPermissionAccessSharedJobs,
+		TeamPermissionManageCandidates,
+		TeamPermissionAccessPlacements,
+		TeamPermissionAccessBills,
+	}
+}
+
+// TeamPermissionGroup — The part of the platform a team permission belongs to.
+type TeamPermissionGroup string
+
+const (
+	// TeamPermissionGroupJobs — Jobs and conversations with candidates.
+	TeamPermissionGroupJobs TeamPermissionGroup = "JOBS"
+	// TeamPermissionGroupHires — Hires and their contracts.
+	TeamPermissionGroupHires TeamPermissionGroup = "HIRES"
+	// TeamPermissionGroupProjects — Projects.
+	TeamPermissionGroupProjects TeamPermissionGroup = "PROJECTS"
+	// TeamPermissionGroupTalent — Trusted contacts, the talent pool and staffing agencies.
+	TeamPermissionGroupTalent TeamPermissionGroup = "TALENT"
+	// TeamPermissionGroupFinance — Payment requests and reporting.
+	TeamPermissionGroupFinance TeamPermissionGroup = "FINANCE"
+	// TeamPermissionGroupCompliance — Compliance of workers.
+	TeamPermissionGroupCompliance TeamPermissionGroup = "COMPLIANCE"
+	// TeamPermissionGroupDocuments — Documents.
+	TeamPermissionGroupDocuments TeamPermissionGroup = "DOCUMENTS"
+	// TeamPermissionGroupApprovals — Approval workflows and the user groups they use.
+	TeamPermissionGroupApprovals TeamPermissionGroup = "APPROVALS"
+	// TeamPermissionGroupAccount — The company account, its team and its integrations.
+	TeamPermissionGroupAccount TeamPermissionGroup = "ACCOUNT"
+	// TeamPermissionGroupSupplier — Work the company does as a supplier to other companies.
+	TeamPermissionGroupSupplier TeamPermissionGroup = "SUPPLIER"
+)
+
+// ValidTeamPermissionGroup returns all valid values for TeamPermissionGroup.
+func ValidTeamPermissionGroup() []TeamPermissionGroup {
+	return []TeamPermissionGroup{
+		TeamPermissionGroupJobs,
+		TeamPermissionGroupHires,
+		TeamPermissionGroupProjects,
+		TeamPermissionGroupTalent,
+		TeamPermissionGroupFinance,
+		TeamPermissionGroupCompliance,
+		TeamPermissionGroupDocuments,
+		TeamPermissionGroupApprovals,
+		TeamPermissionGroupAccount,
+		TeamPermissionGroupSupplier,
+	}
+}
+
 // TimesheetOrderByColumn — The columns that the timesheets list can be ordered by.
 type TimesheetOrderByColumn string
 
@@ -4878,7 +5088,7 @@ const (
 	TrustedContactOrderByColumnWorkerMarket TrustedContactOrderByColumn = "WORKER_MARKET"
 	// TrustedContactOrderByColumnWorkerCountry — The country the worker is in.
 	TrustedContactOrderByColumnWorkerCountry TrustedContactOrderByColumn = "WORKER_COUNTRY"
-	// TrustedContactOrderByColumnWorkerBusinessSetup — The business setup of the worker.
+	// TrustedContactOrderByColumnWorkerBusinessSetup — The business setup of the worker. A worker whose business setup the viewer cannot read sorts as having none.
 	TrustedContactOrderByColumnWorkerBusinessSetup TrustedContactOrderByColumn = "WORKER_BUSINESS_SETUP"
 	// TrustedContactOrderByColumnWorkerCompanyName — The name of the company the worker belongs to.
 	TrustedContactOrderByColumnWorkerCompanyName TrustedContactOrderByColumn = "WORKER_COMPANY_NAME"
@@ -4886,7 +5096,7 @@ const (
 	TrustedContactOrderByColumnWorkerDateAdded TrustedContactOrderByColumn = "WORKER_DATE_ADDED"
 	// TrustedContactOrderByColumnWorkerStatusUpdated — The last time the relationship status was updated
 	TrustedContactOrderByColumnWorkerStatusUpdated TrustedContactOrderByColumn = "WORKER_STATUS_UPDATED"
-	// TrustedContactOrderByColumnWorkerRtwVerification — Sort by the right to work verification status on the worker.
+	// TrustedContactOrderByColumnWorkerRtwVerification — Sort by the right to work verification status on the worker. A worker whose right to work the viewer cannot read sorts as having none.
 	TrustedContactOrderByColumnWorkerRtwVerification TrustedContactOrderByColumn = "WORKER_RTW_VERIFICATION"
 	// TrustedContactOrderByColumnComplianceUpdatedAt — The date the worker compliance was last updated.
 	TrustedContactOrderByColumnComplianceUpdatedAt TrustedContactOrderByColumn = "COMPLIANCE_UPDATED_AT"

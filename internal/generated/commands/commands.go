@@ -187,10 +187,10 @@ var acceptbidHoistedColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 // NewAcceptBidCmd creates the accept-bid resource command.
@@ -6545,6 +6545,99 @@ func newComplianceReviewChangesGetCmd() *cobra.Command {
 	return cmd
 }
 
+// NewContractPdfCmd creates the contract-pdf resource command.
+func NewContractPdfCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "contract-pdf",
+		Short: "**Experimental.** Try again to make the PDF of a contract whose 'pdfStatus' is 'FAILED'.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newContractPdfRetryCmd())
+
+	return cmd
+}
+
+var contractpdfRetryColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Job Name", Field: "jobName"},
+	{Header: "Job Description", Field: "jobDescription"},
+	{Header: "Location Preference", Field: "locationPreference"},
+	{Header: "Status", Field: "status"},
+	{Header: "Start Date", Field: "startDate"},
+	{Header: "End Date", Field: "endDate"},
+	{Header: "Location State", Field: "location.state"},
+}
+
+func newContractPdfRetryCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "retry",
+		Short:   "**Experimental.** Try again to make the PDF of a contract whose 'pdfStatus' is 'FAILED'. The PDF is made in the background, so read 'pdfStatus' until it is 'null'. A contract whose PDF did not fail is returned unchanged. All parties who can see the contract can use this mutation.",
+		Example: "  # Using a JSON input file:\n  worksome contract-pdf retry --input payload.json\n\n  # Using flags:\n  worksome contract-pdf retry --contract \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"contract\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("contract") {
+				v, _ := cmd.Flags().GetString("contract")
+				inputObj["contract"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"contract", "contract"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "RetryContractPdf", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.RetryContractPdf(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, contractpdfRetryColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("contract", "", "The ID of the contract.")
+	return cmd
+}
+
 var contractsColumns = []output.Column{
 	{Header: "ID", Field: "id"},
 	{Header: "Job Name", Field: "jobName"},
@@ -7876,6 +7969,438 @@ func newCustomFieldsArchivedSetCmd() *cobra.Command {
 	return cmd
 }
 
+var customteamrolesColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Company ID", Field: "company.id"},
+	{Header: "Company Name", Field: "company.name"},
+	{Header: "Organisation ID", Field: "organisation.id"},
+	{Header: "Organisation Name", Field: "organisation.name"},
+	{Header: "Name", Field: "name"},
+	{Header: "Description", Field: "description"},
+	{Header: "Permissions", Field: "permissions"},
+}
+
+// NewCustomTeamRolesCmd creates the custom-team-roles resource command.
+func NewCustomTeamRolesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "custom-team-roles",
+		Short: "**Experimental.** Get the team roles that companies and organizations defined themselves, by name.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newCustomTeamRolesListCmd())
+	cmd.AddCommand(newCustomTeamRolesCreateCmd())
+	cmd.AddCommand(newCustomTeamRolesDeleteCmd())
+	cmd.AddCommand(newCustomTeamRolesUpdateCmd())
+
+	return cmd
+}
+
+func newCustomTeamRolesListCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "list",
+		Short:   "**Experimental.** Get the team roles that companies and organizations defined themselves, by name. Lists only the accounts whose own team gives the signed-in user full access (the account owner or an administrator). A company also lists the roles its organization shares with it. The built-in roles, such as administrator, are not included.",
+		Example: "  worksome custom-team-roles list -n 20\n  worksome custom-team-roles list --all\n  worksome custom-team-roles list --watch\n  worksome custom-team-roles list --watch --watch-interval 10",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Apply --filter shorthand before reading individual flags
+			if err := output.ApplyFilterFlag(cmd); err != nil {
+				return err
+			}
+
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+			first, _ := cmd.Flags().GetInt("first")
+			if first <= 0 {
+				return fmt.Errorf("--first must be a positive integer")
+			}
+			vars["first"] = first
+			if cmd.Flags().Changed("page") {
+				page, _ := cmd.Flags().GetInt("page")
+				vars["page"] = page
+			}
+			if cmd.Flags().Changed("accounts") {
+				v, _ := cmd.Flags().GetStringSlice("accounts")
+				vars["accounts"] = v
+			}
+
+			// Validate flags
+			fetchAll, _ := cmd.Flags().GetBool("all")
+			if fetchAll && cmd.Flags().Changed("page") {
+				return fmt.Errorf("--all and --page cannot be used together")
+			}
+
+			watchFlag, _ := cmd.Flags().GetBool("watch")
+			intervalFlag, _ := cmd.Flags().GetInt("watch-interval")
+			if intervalFlag <= 0 {
+				intervalFlag = 5
+			}
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun && watchFlag {
+				return fmt.Errorf("--watch and --dry-run cannot be used together")
+			}
+			if dryRun {
+				return printDryRun(cmd, "query", "CustomTeamRoles", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			// fetchAndPrint executes the query and prints the result once.
+			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
+				if fetchAll {
+					return customteamrolesFetchAll(cmd, q, vars)
+				}
+
+				result, err := q.CustomTeamRoles(context.Background(), vars)
+				if err != nil {
+					return err
+				}
+				if paginator, ok := result["customTeamRoles"].(map[string]any); ok {
+					printPageInfo(paginator)
+				}
+				// Extract data array from paginator response for table output
+				if paginator, ok := result["customTeamRoles"].(map[string]any); ok {
+					if data, ok := paginator["data"].([]any); ok {
+						return printResult(cmd, data, customteamrolesColumns)
+					}
+				}
+				return printResult(cmd, result, nil)
+			}
+
+			if !watchFlag {
+				return fetchAndPrint()
+			}
+
+			// Watch loop: clear screen, print header, fetch and print, sleep, repeat.
+			for {
+				fmt.Fprint(os.Stderr, "\033[2J\033[H")
+				fmt.Fprintf(os.Stderr, "Every %ds — %s\n\n", intervalFlag, time.Now().Format("15:04:05"))
+
+				if err := fetchAndPrint(); err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				}
+
+				time.Sleep(time.Duration(intervalFlag) * time.Second)
+			}
+		},
+	}
+	cmd.Flags().IntP("first", "n", 10, "Number of items to fetch per page")
+	cmd.Flags().Int("page", 1, "Page number")
+	cmd.Flags().Bool("all", false, "Fetch all pages")
+	cmd.Flags().Bool("watch", false, "Poll and refresh output periodically")
+	cmd.Flags().Int("watch-interval", 5, "Interval in seconds between refreshes (used with --watch)")
+	cmd.Flags().StringSlice("accounts", nil, "Supply which companies and organizations to see roles for. If no accounts are supplied, then all authenticated accounts will be used.")
+
+	return cmd
+}
+
+func customteamrolesFetchAll(cmd *cobra.Command, q *queries.Querier, vars map[string]any) error {
+	const maxPages = 1000
+	vars["first"] = 100 // Use large page size for --all
+	var allData []any
+	page := 1
+	for {
+		fmt.Fprintf(os.Stderr, "\rFetching page %d...", page)
+		vars["page"] = page
+		result, err := q.CustomTeamRoles(context.Background(), vars)
+		if err != nil {
+			return fmt.Errorf("page %d: %w", page, err)
+		}
+		// Extract data array from paginator response
+		if paginator, ok := result["customTeamRoles"].(map[string]any); ok {
+			if data, ok := paginator["data"].([]any); ok {
+				allData = append(allData, data...)
+			}
+			if info, ok := paginator["paginatorInfo"].(map[string]any); ok {
+				if hasMore, ok := info["hasMorePages"].(bool); ok && !hasMore {
+					break
+				}
+			} else {
+				break
+			}
+		} else {
+			// Not a paginator response, return single result
+			return printResult(cmd, result, nil)
+		}
+		page++
+		if page > maxPages {
+			return fmt.Errorf("reached maximum page limit (%d); use --first and --page for manual pagination", maxPages)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "\r%-60s\n", fmt.Sprintf("Fetched %d items across %d pages.", len(allData), page))
+	return printResult(cmd, allData, customteamrolesColumns)
+}
+
+var customteamrolesCreateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Company ID", Field: "company.id"},
+	{Header: "Company Name", Field: "company.name"},
+	{Header: "Organisation ID", Field: "organisation.id"},
+	{Header: "Organisation Name", Field: "organisation.name"},
+	{Header: "Name", Field: "name"},
+	{Header: "Description", Field: "description"},
+	{Header: "Permissions", Field: "permissions"},
+}
+
+func newCustomTeamRolesCreateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "create",
+		Short:   "**Experimental.** Create a team role for a company, or one that an organization shares with its companies. Requires full access to the company or organization (the account owner or an administrator). Refused with 'TEAM_ROLE_LIMIT_REACHED' when it has 50 roles of its own.",
+		Example: "  # Using a JSON input file:\n  worksome custom-team-roles create --input payload.json\n\n  # Using flags:\n  worksome custom-team-roles create --company \\\"value\\\" --organisation \\\"value\\\" --name \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"company\": \"<id>\",\n    \"description\": \"...\",\n    \"name\": \"...\",\n    \"organisation\": \"<id>\",\n    \"permissions\": [\n      \"ACCESS_ALL_JOBS\"\n    ]\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("company") {
+				v, _ := cmd.Flags().GetString("company")
+				inputObj["company"] = v
+			}
+			if cmd.Flags().Changed("organisation") {
+				v, _ := cmd.Flags().GetString("organisation")
+				inputObj["organisation"] = v
+			}
+			if cmd.Flags().Changed("name") {
+				v, _ := cmd.Flags().GetString("name")
+				inputObj["name"] = v
+			}
+			if cmd.Flags().Changed("description") {
+				v, _ := cmd.Flags().GetString("description")
+				inputObj["description"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"name", "name"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "CreateCustomTeamRole", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.CreateCustomTeamRole(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, customteamrolesCreateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("company", "", "The company the role is for.")
+	cmd.Flags().String("organisation", "", "**Experimental.** The organization that shares the role with its companies. It must be the one its companies take their settings from.")
+	cmd.Flags().String("name", "", "The name of the role. It must differ from the built-in roles and from the other roles that the company, or a company of the organization, can use. At most 60 characters.")
+	cmd.Flags().String("description", "", "What the role is for. At most 255 characters.")
+	return cmd
+}
+
+var customteamrolesDeleteColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Company ID", Field: "company.id"},
+	{Header: "Company Name", Field: "company.name"},
+	{Header: "Organisation ID", Field: "organisation.id"},
+	{Header: "Organisation Name", Field: "organisation.name"},
+	{Header: "Name", Field: "name"},
+	{Header: "Description", Field: "description"},
+	{Header: "Permissions", Field: "permissions"},
+}
+
+func newCustomTeamRolesDeleteCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "delete",
+		Short:   "**Experimental.** Delete a team role a company or organization defined itself. Requires full access to the company or organization that owns the role (the account owner or an administrator). Refused while the role is in use in any company: with 'TEAM_ROLE_ASSIGNED_TO_MEMBERS' when team members or pending invites have it, with 'TEAM_ROLE_DEFAULT_FOR_DOMAIN' when it is the default role of a team domain, and with 'TEAM_ROLE_MAPPED_IN_SSO' when the single sign-on settings give it to a group.",
+		Example: "  # Using a JSON input file:\n  worksome custom-team-roles delete --input payload.json\n\n  # Using flags:\n  worksome custom-team-roles delete --id \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"id\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "DeleteCustomTeamRole", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.DeleteCustomTeamRole(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, customteamrolesDeleteColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The ID of the role.")
+	return cmd
+}
+
+var customteamrolesUpdateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Company ID", Field: "company.id"},
+	{Header: "Company Name", Field: "company.name"},
+	{Header: "Organisation ID", Field: "organisation.id"},
+	{Header: "Organisation Name", Field: "organisation.name"},
+	{Header: "Name", Field: "name"},
+	{Header: "Description", Field: "description"},
+	{Header: "Permissions", Field: "permissions"},
+}
+
+func newCustomTeamRolesUpdateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "update",
+		Short:   "**Experimental.** Change a team role a company or organization defined itself. Everyone with the role gets the new permissions at once, in every company that uses it. Requires full access to the company or organization that owns the role (the account owner or an administrator).",
+		Example: "  # Using a JSON input file:\n  worksome custom-team-roles update --input payload.json\n\n  # Using flags:\n  worksome custom-team-roles update --id \\\"value\\\" --name \\\"value\\\" --description \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"description\": \"...\",\n    \"id\": \"<id>\",\n    \"name\": \"...\",\n    \"permissions\": [\n      \"ACCESS_ALL_JOBS\"\n    ]\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			if cmd.Flags().Changed("name") {
+				v, _ := cmd.Flags().GetString("name")
+				inputObj["name"] = v
+			}
+			if cmd.Flags().Changed("description") {
+				v, _ := cmd.Flags().GetString("description")
+				inputObj["description"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "UpdateCustomTeamRole", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.UpdateCustomTeamRole(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, customteamrolesUpdateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The ID of the role.")
+	cmd.Flags().String("name", "", "The name of the role. It must differ from the built-in roles and from the other roles that the company, or a company of the organization, can use. At most 60 characters.")
+	cmd.Flags().String("description", "", "What the role is for. At most 255 characters. Null removes it.")
+	return cmd
+}
+
 // NewDefaultClientOwnerFilterCmd creates the default-client-owner-filter resource command.
 func NewDefaultClientOwnerFilterCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -8555,6 +9080,7 @@ func NewExpenseCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(newExpenseCreateCmd())
+	cmd.AddCommand(newExpenseDeleteCmd())
 	cmd.AddCommand(newExpenseUpdateCmd())
 
 	return cmd
@@ -8657,6 +9183,83 @@ func newExpenseCreateCmd() *cobra.Command {
 	return cmd
 }
 
+var expenseDeleteColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Number", Field: "number"},
+	{Header: "Description", Field: "description"},
+	{Header: "Currency", Field: "currency"},
+	{Header: "Amount", Field: "amount"},
+	{Header: "Vendor", Field: "vendor"},
+	{Header: "Expense At", Field: "expenseAt"},
+	{Header: "Created At", Field: "createdAt"},
+}
+
+func newExpenseDeleteCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "delete",
+		Short:   "**Experimental.** Delete an expense line item and its files.",
+		Example: "  # Using a JSON input file:\n  worksome expense delete --input payload.json\n\n  # Using flags:\n  worksome expense delete --id \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"id\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "DeleteExpense", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.DeleteExpense(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, expenseDeleteColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The expense to delete.")
+	return cmd
+}
+
 var expenseUpdateColumns = []output.Column{
 	{Header: "ID", Field: "id"},
 	{Header: "Number", Field: "number"},
@@ -8751,6 +9354,464 @@ func newExpenseUpdateCmd() *cobra.Command {
 	cmd.Flags().String("description", "", "The description of the expense.")
 	cmd.Flags().String("expense-at", "", "The date that the expense was expensed.")
 	cmd.Flags().Float64("amount", 0, "The amount of the expense, in minor units (cents), e.g. 10050 for 100.50.")
+	return cmd
+}
+
+var expensereportsColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Number", Field: "number"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Total", Field: "total"},
+	{Header: "Is Draft", Field: "isDraft"},
+	{Header: "Created At", Field: "createdAt"},
+	{Header: "Hire ID", Field: "hire.id"},
+}
+
+// NewExpenseReportsCmd creates the expense-reports resource command.
+func NewExpenseReportsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "expense-reports",
+		Short: "**Experimental.** Get a worker's expense reports.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newExpenseReportsListCmd())
+	cmd.AddCommand(newExpenseReportsCreateCmd())
+	cmd.AddCommand(newExpenseReportsDeleteCmd())
+	cmd.AddCommand(newExpenseReportsUpdateCmd())
+
+	return cmd
+}
+
+func newExpenseReportsListCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "list",
+		Short:   "**Experimental.** Get a worker's expense reports. A worker sees their own reports, except on hires where a staffing agency manages their billing; that staffing agency sees the worker's reports on those hires instead.",
+		Example: "  worksome expense-reports list -n 20\n  worksome expense-reports list --all\n  worksome expense-reports list --watch\n  worksome expense-reports list --watch --watch-interval 10",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Apply --filter shorthand before reading individual flags
+			if err := output.ApplyFilterFlag(cmd); err != nil {
+				return err
+			}
+
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+			first, _ := cmd.Flags().GetInt("first")
+			if first <= 0 {
+				return fmt.Errorf("--first must be a positive integer")
+			}
+			vars["first"] = first
+			if cmd.Flags().Changed("page") {
+				page, _ := cmd.Flags().GetInt("page")
+				vars["page"] = page
+			}
+			if cmd.Flags().Changed("worker") {
+				v, _ := cmd.Flags().GetString("worker")
+				vars["worker"] = v
+			}
+			if cmd.Flags().Changed("hires") {
+				v, _ := cmd.Flags().GetStringSlice("hires")
+				vars["hires"] = v
+			}
+			if cmd.Flags().Changed("accounts") {
+				v, _ := cmd.Flags().GetStringSlice("accounts")
+				vars["accounts"] = v
+			}
+
+			// Validate flags
+			fetchAll, _ := cmd.Flags().GetBool("all")
+			if fetchAll && cmd.Flags().Changed("page") {
+				return fmt.Errorf("--all and --page cannot be used together")
+			}
+
+			watchFlag, _ := cmd.Flags().GetBool("watch")
+			intervalFlag, _ := cmd.Flags().GetInt("watch-interval")
+			if intervalFlag <= 0 {
+				intervalFlag = 5
+			}
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun && watchFlag {
+				return fmt.Errorf("--watch and --dry-run cannot be used together")
+			}
+			if dryRun {
+				return printDryRun(cmd, "query", "ExpenseReports", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			// fetchAndPrint executes the query and prints the result once.
+			fetchAndPrint := func() error {
+				// Each --watch refresh gets its own follow-up budget.
+				q.Client.ResetFollowUps()
+				if fetchAll {
+					return expensereportsFetchAll(cmd, q, vars)
+				}
+
+				result, err := q.ExpenseReports(context.Background(), vars)
+				if err != nil {
+					return err
+				}
+				if paginator, ok := result["expenseReports"].(map[string]any); ok {
+					printPageInfo(paginator)
+				}
+				// Extract data array from paginator response for table output
+				if paginator, ok := result["expenseReports"].(map[string]any); ok {
+					if data, ok := paginator["data"].([]any); ok {
+						return printResult(cmd, data, expensereportsColumns)
+					}
+				}
+				return printResult(cmd, result, nil)
+			}
+
+			if !watchFlag {
+				return fetchAndPrint()
+			}
+
+			// Watch loop: clear screen, print header, fetch and print, sleep, repeat.
+			for {
+				fmt.Fprint(os.Stderr, "\033[2J\033[H")
+				fmt.Fprintf(os.Stderr, "Every %ds — %s\n\n", intervalFlag, time.Now().Format("15:04:05"))
+
+				if err := fetchAndPrint(); err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				}
+
+				time.Sleep(time.Duration(intervalFlag) * time.Second)
+			}
+		},
+	}
+	cmd.Flags().IntP("first", "n", 10, "Number of items to fetch per page")
+	cmd.Flags().Int("page", 1, "Page number")
+	cmd.Flags().Bool("all", false, "Fetch all pages")
+	cmd.Flags().Bool("watch", false, "Poll and refresh output periodically")
+	cmd.Flags().Int("watch-interval", 5, "Interval in seconds between refreshes (used with --watch)")
+	cmd.Flags().String("worker", "", "The worker the expense reports belong to.")
+	cmd.Flags().StringSlice("hires", nil, "Only show expense reports for the specified hires.")
+	cmd.Flags().StringSlice("accounts", nil, "Only show expense reports for the specified accounts: the worker itself, or staffing agencies that manage the worker's billing. If no accounts are supplied, then all authenticated accounts will be used.")
+	_ = cmd.MarkFlagRequired("worker")
+
+	return cmd
+}
+
+func expensereportsFetchAll(cmd *cobra.Command, q *queries.Querier, vars map[string]any) error {
+	const maxPages = 1000
+	vars["first"] = 100 // Use large page size for --all
+	var allData []any
+	page := 1
+	for {
+		fmt.Fprintf(os.Stderr, "\rFetching page %d...", page)
+		vars["page"] = page
+		result, err := q.ExpenseReports(context.Background(), vars)
+		if err != nil {
+			return fmt.Errorf("page %d: %w", page, err)
+		}
+		// Extract data array from paginator response
+		if paginator, ok := result["expenseReports"].(map[string]any); ok {
+			if data, ok := paginator["data"].([]any); ok {
+				allData = append(allData, data...)
+			}
+			if info, ok := paginator["paginatorInfo"].(map[string]any); ok {
+				if hasMore, ok := info["hasMorePages"].(bool); ok && !hasMore {
+					break
+				}
+			} else {
+				break
+			}
+		} else {
+			// Not a paginator response, return single result
+			return printResult(cmd, result, nil)
+		}
+		page++
+		if page > maxPages {
+			return fmt.Errorf("reached maximum page limit (%d); use --first and --page for manual pagination", maxPages)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "\r%-60s\n", fmt.Sprintf("Fetched %d items across %d pages.", len(allData), page))
+	return printResult(cmd, allData, expensereportsColumns)
+}
+
+var expensereportsCreateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Number", Field: "number"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Total", Field: "total"},
+	{Header: "Is Draft", Field: "isDraft"},
+	{Header: "Created At", Field: "createdAt"},
+	{Header: "Hire ID", Field: "hire.id"},
+}
+
+func newExpenseReportsCreateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "create",
+		Short:   "**Experimental.** Create an expense report for a worker.",
+		Example: "  # Using a JSON input file:\n  worksome expense-reports create --input payload.json\n\n  # Using flags:\n  worksome expense-reports create --worker \\\"value\\\" --hire \\\"value\\\" --payment-request \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"description\": \"...\",\n    \"hire\": \"<id>\",\n    \"paymentRequest\": \"<id>\",\n    \"title\": \"...\",\n    \"worker\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("worker") {
+				v, _ := cmd.Flags().GetString("worker")
+				inputObj["worker"] = v
+			}
+			if cmd.Flags().Changed("hire") {
+				v, _ := cmd.Flags().GetString("hire")
+				inputObj["hire"] = v
+			}
+			if cmd.Flags().Changed("payment-request") {
+				v, _ := cmd.Flags().GetString("payment-request")
+				inputObj["paymentRequest"] = v
+			}
+			if cmd.Flags().Changed("title") {
+				v, _ := cmd.Flags().GetString("title")
+				inputObj["title"] = v
+			}
+			if cmd.Flags().Changed("description") {
+				v, _ := cmd.Flags().GetString("description")
+				inputObj["description"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"worker", "worker"}, {"title", "title"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "CreateExpenseReport", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.CreateExpenseReport(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, expensereportsCreateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("worker", "", "The worker the expense report belongs to.")
+	cmd.Flags().String("hire", "", "The hire the expense report is for.")
+	cmd.Flags().String("payment-request", "", "The payment request to attach the expense report to. It must still be editable.")
+	cmd.Flags().String("title", "", "The title of the expense report.")
+	cmd.Flags().String("description", "", "The description of the expense report.")
+	return cmd
+}
+
+var expensereportsDeleteColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Number", Field: "number"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Total", Field: "total"},
+	{Header: "Is Draft", Field: "isDraft"},
+	{Header: "Created At", Field: "createdAt"},
+	{Header: "Hire ID", Field: "hire.id"},
+}
+
+func newExpenseReportsDeleteCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "delete",
+		Short:   "**Experimental.** Delete an expense report and its expenses.",
+		Example: "  # Using a JSON input file:\n  worksome expense-reports delete --input payload.json\n\n  # Using flags:\n  worksome expense-reports delete --id \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"id\": \"<id>\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "DeleteExpenseReport", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.DeleteExpenseReport(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, expensereportsDeleteColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The expense report to delete.")
+	return cmd
+}
+
+var expensereportsUpdateColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Number", Field: "number"},
+	{Header: "Title", Field: "title"},
+	{Header: "Description", Field: "description"},
+	{Header: "Total", Field: "total"},
+	{Header: "Is Draft", Field: "isDraft"},
+	{Header: "Created At", Field: "createdAt"},
+	{Header: "Hire ID", Field: "hire.id"},
+}
+
+func newExpenseReportsUpdateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "update",
+		Short:   "**Experimental.** Update an expense report.",
+		Example: "  # Using a JSON input file:\n  worksome expense-reports update --input payload.json\n\n  # Using flags:\n  worksome expense-reports update --id \\\"value\\\" --title \\\"value\\\" --description \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"description\": \"...\",\n    \"hire\": \"<id>\",\n    \"id\": \"<id>\",\n    \"paymentRequest\": \"<id>\",\n    \"title\": \"...\"\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("id") {
+				v, _ := cmd.Flags().GetString("id")
+				inputObj["id"] = v
+			}
+			if cmd.Flags().Changed("title") {
+				v, _ := cmd.Flags().GetString("title")
+				inputObj["title"] = v
+			}
+			if cmd.Flags().Changed("description") {
+				v, _ := cmd.Flags().GetString("description")
+				inputObj["description"] = v
+			}
+			if cmd.Flags().Changed("hire") {
+				v, _ := cmd.Flags().GetString("hire")
+				inputObj["hire"] = v
+			}
+			if cmd.Flags().Changed("payment-request") {
+				v, _ := cmd.Flags().GetString("payment-request")
+				inputObj["paymentRequest"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			// Name every missing required field here, rather than letting the
+			// server reject the request one field at a time.
+			if err := requireFields(inputObj, []requiredField{{"id", "id"}, {"title", "title"}}); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "UpdateExpenseReport", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.UpdateExpenseReport(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, expensereportsUpdateColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("id", "", "The expense report to update.")
+	cmd.Flags().String("title", "", "The title of the expense report.")
+	cmd.Flags().String("description", "", "The description of the expense report.")
+	cmd.Flags().String("hire", "", "The hire the expense report is for. Leave out to keep the current hire; it can't be set to null.")
+	cmd.Flags().String("payment-request", "", "The payment request to attach the expense report to. It must still be editable. Leave out to keep the current payment request; it can't be set to null.")
 	return cmd
 }
 
@@ -9513,10 +10574,10 @@ var hiresColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 // NewHiresCmd creates the hires resource command.
@@ -9755,6 +10816,10 @@ func newHiresListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetBool("eligible-for-payment-requests")
 				vars["eligibleForPaymentRequests"] = v
 			}
+			if cmd.Flags().Changed("expensable") {
+				v, _ := cmd.Flags().GetBool("expensable")
+				vars["expensable"] = v
+			}
 			if cmd.Flags().Changed("jobs") {
 				v, _ := cmd.Flags().GetStringSlice("jobs")
 				vars["jobs"] = v
@@ -9873,6 +10938,7 @@ func newHiresListCmd() *cobra.Command {
 	cmd.Flags().String("missing-payment-request-date-range", "", "Only show hires with no payment request submitted within the given date range, including hires that have never submitted one at all. (JSON for DateRangeInput, e.g. {\"from\":\"2024-01-01\",\"to\":\"2024-01-01\"})")
 	cmd.Flags().Bool("has-recruiter-attribution", false, "Filter hires by if there are recruiter attribution or not.")
 	cmd.Flags().Bool("eligible-for-payment-requests", false, "Only show hires that can be selected when creating a payment request.")
+	cmd.Flags().Bool("expensable", false, "Only show hires whose company accepts expense reports (true) or does not (false).")
 	cmd.Flags().StringSlice("jobs", nil, "Only show hires that belong to one or more specific jobs.")
 	cmd.Flags().StringSlice("supplier-accounts", nil, "Filter hires by supplier accounts (Company or Recruiter acting as supplier).")
 	cmd.Flags().String("custom-fields", "", "Only show hires with specific values in their own custom fields. Only fields defined by the viewer's companies or their organisations can be used; any other field matches no hires. (JSON for [CustomFieldTypeValueInput!], e.g. [{\"boolean\":{...},\"date\":{...},\"fileUpload\":{...},\"freeText\":{...},\"multiSelect\":{...},\"singleSelect\":{...}}])")
@@ -9922,10 +10988,10 @@ var hiresAttributeRecruiterToColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresAttributeRecruiterToCmd() *cobra.Command {
@@ -10019,10 +11085,10 @@ var hiresAttributeSupplierToColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresAttributeSupplierToCmd() *cobra.Command {
@@ -10106,10 +11172,10 @@ var hiresCancelColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresCancelCmd() *cobra.Command {
@@ -10188,10 +11254,10 @@ var hiresCreateDraftColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresCreateDraftCmd() *cobra.Command {
@@ -10338,10 +11404,10 @@ var hiresRejectColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresRejectCmd() *cobra.Command {
@@ -10420,10 +11486,10 @@ var hiresRemoveRecruiterFromColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresRemoveRecruiterFromCmd() *cobra.Command {
@@ -10497,10 +11563,10 @@ var hiresShareColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresShareCmd() *cobra.Command {
@@ -10579,10 +11645,10 @@ var hiresTerminateColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresTerminateCmd() *cobra.Command {
@@ -10679,10 +11745,10 @@ var hiresUpdateColumns = []output.Column{
 	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
 	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
 	{Header: "Number", Field: "number"},
-	{Header: "Last Payment Request Date", Field: "lastPaymentRequestDate"},
-	{Header: "Latest Contract ID", Field: "latestContract.id"},
-	{Header: "Latest Contract Status", Field: "latestContract.status"},
-	{Header: "Latest Visible Contract ID", Field: "latestVisibleContract.id"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
 }
 
 func newHiresUpdateCmd() *cobra.Command {
@@ -16080,18 +17146,18 @@ func newOrganisationTrustedContactsListCmd() *cobra.Command {
 	cmd.Flags().String("search", "", "Supply an input string which will be used to search through.")
 	cmd.Flags().StringSlice("skills", nil, "Supply a list of skills IDs to filter trusted contact or associated worker having those.")
 	cmd.Flags().StringSlice("markets", nil, "Supply a list of markets codes to filter workers part of related markets. [US, UK, IE, EU, CA, FR, DE, DK, NO, SE, FI, LT, UAE, SG, AU, NL, WW]")
-	cmd.Flags().String("contact-regions", "", "Filter contacts by market and optionally narrow by specific regions. (JSON for MarketRegionInput, e.g. {\"markets\":[\"...\"],\"regionIds\":[0]})")
+	cmd.Flags().String("contact-regions", "", "Filter contacts by market and optionally narrow by specific regions. A region only matches workers whose address the viewer can read, as on 'Worker.address'. (JSON for MarketRegionInput, e.g. {\"markets\":[\"...\"],\"regionIds\":[0]})")
 	cmd.Flags().StringSlice("countries", nil, "Supply a list of country codes to filter workers part of related countries.")
-	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states.")
+	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states. Only matches workers whose address the viewer can read, as on 'Worker.address'.")
 	cmd.Flags().String("invited-by-users", "", "Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company. (JSON for InvitedByInput, e.g. {\"includeAutomation\":false,\"users\":[\"<id>\"]})")
 	cmd.Flags().StringSlice("statuses", nil, "Supply a list of statuses to filter workers by. [INVITED, ACTIVE, DECLINED, APPLIED, BLOCKED]")
 	cmd.Flags().Bool("addable-as-candidate", false, "Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never signed in.")
 	cmd.Flags().String("origin", "", "Filter the contacts by their origin. Have they been added or invited [INVITED, ADDED]")
-	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. [HAS_OWNERSHIP, NO_OWNERSHIP]")
+	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. Only counts hires the viewer can read, as on 'Worker.hiresWithAttribution'. [HAS_OWNERSHIP, NO_OWNERSHIP]")
 	cmd.Flags().String("managed-status", "", "Filter contacts by their managed status (worker, staffing agency, or unmanaged). [STAFFING_AGENCY, WORKER, UNMANAGED]")
-	cmd.Flags().String("hire-history", "", "Filter contacts by whether they have been previously hired or not. (JSON for HireHistoryFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"PREVIOUSLY_HIRED\"}; status: PREVIOUSLY_HIRED | NOT_PREVIOUSLY_HIRED)")
-	cmd.Flags().String("hire-status", "", "Filter contacts by whether they are currently hired or not. (JSON for HireStatusFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"CURRENTLY_HIRED\"}; status: CURRENTLY_HIRED | NOT_CURRENTLY_HIRED)")
-	cmd.Flags().StringSlice("business-setup", nil, "Supply a list of business entities to filter workers by. [COMMON, NO_SETUP, PERSONAL, AU_LTD, AU_SOLE_TRADER, DE_FREELANCER, DE_TRADESPERSON, DE_ENTREPRENEURIAL, DE_LTD, NL_LTD, NL_SOLE_TRADER, NL_GENERAL_PARTNERSHIP, NL_PROFESSIONAL_PARTNERSHIP, B_INCOME, FR_LTD, FR_SOLE_TRADER, IE_LTD, IE_SOLE_TRADER, SG_LTD, SG_SOLE_TRADER, LTD, SOLE_TRADER, UMBRELLA]")
+	cmd.Flags().String("hire-history", "", "Filter contacts by whether they have been previously hired or not. Only counts hires at companies whose talent pool the viewer can see, and other hires the viewer can read. A contact whose hires are all hidden from the viewer counts as not previously hired. (JSON for HireHistoryFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"PREVIOUSLY_HIRED\"}; status: PREVIOUSLY_HIRED | NOT_PREVIOUSLY_HIRED)")
+	cmd.Flags().String("hire-status", "", "Filter contacts by whether they are currently hired or not. Only counts hires the viewer can read, as on 'Worker.hires': a contact whose active hires are all hidden from the viewer counts as not currently hired. (JSON for HireStatusFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"CURRENTLY_HIRED\"}; status: CURRENTLY_HIRED | NOT_CURRENTLY_HIRED)")
+	cmd.Flags().StringSlice("business-setup", nil, "Supply a list of business entities to filter workers by. Only matches workers whose business entity the viewer can read, as on 'Worker.primaryBusinessEntity'. [COMMON, NO_SETUP, PERSONAL, AU_LTD, AU_SOLE_TRADER, DE_FREELANCER, DE_TRADESPERSON, DE_ENTREPRENEURIAL, DE_LTD, NL_LTD, NL_SOLE_TRADER, NL_GENERAL_PARTNERSHIP, NL_PROFESSIONAL_PARTNERSHIP, B_INCOME, FR_LTD, FR_SOLE_TRADER, IE_LTD, IE_SOLE_TRADER, SG_LTD, SG_SOLE_TRADER, LTD, SOLE_TRADER, UMBRELLA]")
 	cmd.Flags().StringSlice("external-identifiers", nil, "Only show trusted contacts with the specified external identifier.")
 	cmd.Flags().String("custom-fields", "", "Filter by custom fields attached to the TC's. Freetext CF's work by fuzzy search in the text. Single select works as inclusive or filters. That is you can chain multiple single select filters in the array to filter by many different CF selected options. This can similarly be done with freetext CF's. (JSON for [CustomFieldTypeValueInput!], e.g. [{\"boolean\":{...},\"date\":{...},\"fileUpload\":{...},\"freeText\":{...},\"multiSelect\":{...},\"singleSelect\":{...}}])")
 	cmd.Flags().String("order-by", "", "Supply a list of column/order pairs for sorting, ordering will be applied in the provided order. (JSON for [TrustedContactOrderByClauseInput!], e.g. [{\"field\":\"WORKER_NAME\",\"order\":\"ASC\"}]; field: WORKER_NAME | WORKER_JOBS_COUNT | WORKER_MARKET | WORKER_COUNTRY | WORKER_BUSINESS_SETUP | WORKER_COMPANY_NAME | WORKER_DATE_ADDED | WORKER_STATUS_UPDATED | WORKER_RTW_VERIFICATION | COMPLIANCE_UPDATED_AT; order: ASC | DESC)")
@@ -16991,6 +18057,10 @@ func newPaymentRequestsListCmd() *cobra.Command {
 				v, _ := cmd.Flags().GetBool("has-timesheet")
 				vars["hasTimesheet"] = v
 			}
+			if cmd.Flags().Changed("companies") {
+				v, _ := cmd.Flags().GetStringSlice("companies")
+				vars["companies"] = v
+			}
 			if cmd.Flags().Changed("jobs") {
 				v, _ := cmd.Flags().GetStringSlice("jobs")
 				vars["jobs"] = v
@@ -17183,6 +18253,7 @@ func newPaymentRequestsListCmd() *cobra.Command {
 	cmd.Flags().StringSlice("currencies", nil, "Only show payment requests using the specified currencies. [AED, AUD, CAD, DKK, EUR, GBP, NOK, SEK, SGD, USD]")
 	cmd.Flags().Bool("has-purchase-order-number", false, "Only show payment requests that have a Purchase Order number.")
 	cmd.Flags().Bool("has-timesheet", false, "Only show payment requests that have a timesheet.")
+	cmd.Flags().StringSlice("companies", nil, "Only show payment requests billed to the specified companies. An empty list returns no payment requests.")
 	cmd.Flags().StringSlice("jobs", nil, "Only show payment requests for the specified jobs.")
 	cmd.Flags().StringSlice("hires", nil, "Only show payment requests for the specified hires.")
 	cmd.Flags().StringSlice("hire-owners", nil, "Only show payment requests belonging to hires owned by the specified users.")
@@ -17204,7 +18275,7 @@ func newPaymentRequestsListCmd() *cobra.Command {
 	cmd.Flags().Bool("has-batch", false, "Only show payment requests that have a batch (true) or don't have a batch (false).")
 	cmd.Flags().StringSlice("batch-ids", nil, "Only show payment requests that belong to the specified batches.")
 	cmd.Flags().StringSlice("external-identifiers", nil, "Only show payment requests with the specified external identifiers.")
-	cmd.Flags().String("order-by", "", "Order the payment requests by the specified fields. (JSON for [PaymentRequestOrderByClauseInput!], e.g. [{\"field\":\"ISSUED_AT\",\"order\":\"ASC\"}]; field: ISSUED_AT | UPDATED_AT | PRIORITY | WORKER | TOTAL_AMOUNT; order: ASC | DESC)")
+	cmd.Flags().String("order-by", "", "Order the payment requests by the specified fields. (JSON for [PaymentRequestOrderByClauseInput!], e.g. [{\"field\":\"CREATED_AT\",\"order\":\"ASC\"}]; field: CREATED_AT | ISSUED_AT | UPDATED_AT | PRIORITY | WORKER | TOTAL_AMOUNT; order: ASC | DESC)")
 	cmd.Flags().String("viewer-role", "", "Which side of the payment request the viewer is on. Defaults to ANY. Pass PAYER on client-side tables to exclude requests the viewer raised as a supplier. PAYEE is reserved for the supplier-side view. Only filters within the account scope set by the 'accounts' arg — without 'accounts' there's nothing for this filter to act on. [PAYER, PAYEE, ANY]")
 
 	cmd.RegisterFlagCompletionFunc("viewer-role", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -19499,6 +20570,84 @@ func NewReinviteTrustedContactCmd() *cobra.Command {
 	return cmd
 }
 
+var remindworkerstobillHoistedColumns = []output.Column{
+	{Header: "ID", Field: "id"},
+	{Header: "Custom Field Values ID", Field: "customFieldValues.id"},
+	{Header: "Custom Field Values Display Value", Field: "customFieldValues.displayValue"},
+	{Header: "Number", Field: "number"},
+	{Header: "Worker Charges Vat", Field: "workerChargesVat"},
+	{Header: "Custom Field Provider Companies ID", Field: "customFieldProviderCompanies.id"},
+	{Header: "Custom Field Provider Companies Name", Field: "customFieldProviderCompanies.name"},
+	{Header: "Market", Field: "market"},
+}
+
+// NewRemindWorkersToBillCmd creates the remind-workers-to-bill resource command.
+func NewRemindWorkersToBillCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "remind-workers-to-bill",
+		Short:   "**Experimental.** Remind the workers on active hires to submit a payment request, with a message in...",
+		Example: "  # Using a JSON input file:\n  worksome remind-workers-to-bill --input payload.json\n\n  # Using flags:\n  worksome remind-workers-to-bill --message \\\"value\\\" --save-as-default-message \\\"value\\\"\n\n  # Example payload.json:\n  {\n    \"hires\": [\n      \"<id>\"\n    ],\n    \"message\": \"...\",\n    \"saveAsDefaultMessage\": false\n  }",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			// Load from input file if provided
+			inputFile, _ := cmd.Flags().GetString("input")
+			if inputFile != "" {
+				fileVars, err := readInputFile(inputFile)
+				if err != nil {
+					return err
+				}
+				vars["input"] = fileVars
+			}
+
+			// Build input object from flags (flags override file values)
+			inputObj, _ := vars["input"].(map[string]any)
+			if inputObj == nil {
+				inputObj = make(map[string]any)
+			}
+			if cmd.Flags().Changed("message") {
+				v, _ := cmd.Flags().GetString("message")
+				inputObj["message"] = v
+			}
+			if cmd.Flags().Changed("save-as-default-message") {
+				v, _ := cmd.Flags().GetBool("save-as-default-message")
+				inputObj["saveAsDefaultMessage"] = v
+			}
+			vars["input"] = inputObj
+			// Refuse to call the API with an empty input object.
+			if err := requireInput(vars); err != nil {
+				return err
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "mutation", "RemindWorkersToBill", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.RemindWorkersToBill(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, remindworkerstobillHoistedColumns)
+		},
+	}
+	cmd.Flags().String("input", "", "Path to JSON input file (use - for stdin)")
+	cmd.Flags().String("message", "", "A message added to the reminder.")
+	cmd.Flags().Bool("save-as-default-message", false, "Whether to save the message as each hire's company's default reminder message. Requires the 'edit-account-setup' permission on every hire's company; without it, no reminder is sent.")
+	return cmd
+}
+
 var repricepayitemHoistedColumns = []output.Column{
 	{Header: "ID", Field: "id"},
 	{Header: "Account ID", Field: "account.id"},
@@ -21445,6 +22594,65 @@ func suppliersharedcustomfieldsFetchAll(cmd *cobra.Command, q *queries.Querier, 
 	return printResult(cmd, allData, suppliersharedcustomfieldsColumns)
 }
 
+var teampermissionoptionsColumns = []output.Column{
+	{Header: "Permission", Field: "permission"},
+	{Header: "Label", Field: "label"},
+	{Header: "Group", Field: "group"},
+	{Header: "Group Label", Field: "groupLabel"},
+}
+
+// NewTeamPermissionOptionsCmd creates the team-permission-options resource command.
+func NewTeamPermissionOptionsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "team-permission-options",
+		Short: "**Experimental.** Get every permission a custom team role can include, grouped by the part of the platform it belongs to.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newTeamPermissionOptionsGetCmd())
+
+	return cmd
+}
+
+func newTeamPermissionOptionsGetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "get",
+		Short:   "**Experimental.** Get every permission a custom team role can include, grouped by the part of the platform it belongs to. The list is the same for every company.",
+		Example: "  worksome team-permission-options get <id>",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Validate output format
+			if outputFlag, _ := cmd.Flags().GetString("output"); outputFlag != "" {
+				if outputFlag != "json" && outputFlag != "table" {
+					return fmt.Errorf("invalid output format %q: must be 'json' or 'table'", outputFlag)
+				}
+			}
+
+			vars := make(map[string]any)
+
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			if dryRun {
+				return printDryRun(cmd, "query", "TeamPermissionOptions", vars)
+			}
+
+			q, err := getQuerier()
+			if err != nil {
+				return err
+			}
+
+			result, err := q.TeamPermissionOptions(context.Background(), vars)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, result, teampermissionoptionsColumns)
+		},
+	}
+
+	return cmd
+}
+
 var timesheetimporttemplateColumns = []output.Column{
 	{Header: "Hire Field Options ID", Field: "hireFieldOptions.id"},
 	{Header: "Hire Field Options Title", Field: "hireFieldOptions.title"},
@@ -22345,7 +23553,7 @@ func NewTrustedContactBusinessSetupsCmd() *cobra.Command {
 func newTrustedContactBusinessSetupsGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get",
-		Short:   "Get the distinct list of business setups represented among the authenticated user's trusted contacts (talent pool). Used to populate the \"business setup\" filter so it only offers setups that workers actually have.",
+		Short:   "Get the distinct list of business setups represented among the authenticated user's trusted contacts (talent pool). Used to populate the \"business setup\" filter so it only offers setups that workers actually have. Leaves out workers whose business entity the user cannot read.",
 		Example: "  worksome trusted-contact-business-setups get <id>",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Validate output format
@@ -22790,23 +23998,23 @@ func newTrustedContactsListCmd() *cobra.Command {
 	cmd.Flags().String("search", "", "Supply an input string which will be used to search through.")
 	cmd.Flags().StringSlice("skills", nil, "Supply a list of skills IDs to filter workers having those.")
 	cmd.Flags().StringSlice("markets", nil, "Supply a list of markets codes to filter workers part of related markets. [US, UK, IE, EU, CA, FR, DE, DK, NO, SE, FI, LT, UAE, SG, AU, NL, WW]")
-	cmd.Flags().String("contact-regions", "", "Filter contacts by market and optionally narrow by specific regions. (JSON for MarketRegionInput, e.g. {\"markets\":[\"...\"],\"regionIds\":[0]})")
+	cmd.Flags().String("contact-regions", "", "Filter contacts by market and optionally narrow by specific regions. A region only matches workers whose address the viewer can read, as on 'Worker.address'. (JSON for MarketRegionInput, e.g. {\"markets\":[\"...\"],\"regionIds\":[0]})")
 	cmd.Flags().StringSlice("countries", nil, "Supply a list of country codes to filter workers part of related countries.")
-	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states.")
+	cmd.Flags().StringSlice("states", nil, "Supply a list of states to filter workers in specific states. Only matches workers whose address the viewer can read, as on 'Worker.address'.")
 	cmd.Flags().String("invited-by-users", "", "Supply a list of user IDs to filter workers by the user who has invited them as trusted contact for the company. (JSON for InvitedByInput, e.g. {\"includeAutomation\":false,\"users\":[\"<id>\"]})")
 	cmd.Flags().StringSlice("statuses", nil, "Supply a list of statuses to filter workers by. [INVITED, ACTIVE, DECLINED, APPLIED, BLOCKED]")
 	cmd.Flags().Bool("addable-as-candidate", false, "Only list contacts that can be added as job candidates: active or applied, or invited while the worker has never signed in.")
 	cmd.Flags().String("origin", "", "Filter the contacts by their origin. Have they been added or invited. [INVITED, ADDED]")
-	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. [HAS_OWNERSHIP, NO_OWNERSHIP]")
+	cmd.Flags().String("staffing-agency-status", "", "Filter contacts by whether they have staffing agency ownership or not. Only counts hires the viewer can read, as on 'Worker.hiresWithAttribution'. [HAS_OWNERSHIP, NO_OWNERSHIP]")
 	cmd.Flags().String("managed-status", "", "Filter contacts by their managed status (worker, staffing agency, or unmanaged). [STAFFING_AGENCY, WORKER, UNMANAGED]")
-	cmd.Flags().String("hire-history", "", "Filter contacts by whether they have been previously hired or not. (JSON for HireHistoryFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"PREVIOUSLY_HIRED\"}; status: PREVIOUSLY_HIRED | NOT_PREVIOUSLY_HIRED)")
-	cmd.Flags().String("hire-status", "", "Filter contacts by whether they are currently hired or not. (JSON for HireStatusFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"CURRENTLY_HIRED\"}; status: CURRENTLY_HIRED | NOT_CURRENTLY_HIRED)")
-	cmd.Flags().StringSlice("business-setup", nil, "Supply a list of business entities to filter workers by. [COMMON, NO_SETUP, PERSONAL, AU_LTD, AU_SOLE_TRADER, DE_FREELANCER, DE_TRADESPERSON, DE_ENTREPRENEURIAL, DE_LTD, NL_LTD, NL_SOLE_TRADER, NL_GENERAL_PARTNERSHIP, NL_PROFESSIONAL_PARTNERSHIP, B_INCOME, FR_LTD, FR_SOLE_TRADER, IE_LTD, IE_SOLE_TRADER, SG_LTD, SG_SOLE_TRADER, LTD, SOLE_TRADER, UMBRELLA]")
+	cmd.Flags().String("hire-history", "", "Filter contacts by whether they have been previously hired or not. Only counts hires at companies whose talent pool the viewer can see, and other hires the viewer can read. A contact whose hires are all hidden from the viewer counts as not previously hired. (JSON for HireHistoryFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"PREVIOUSLY_HIRED\"}; status: PREVIOUSLY_HIRED | NOT_PREVIOUSLY_HIRED)")
+	cmd.Flags().String("hire-status", "", "Filter contacts by whether they are currently hired or not. Only counts hires the viewer can read, as on 'Worker.hires': a contact whose active hires are all hidden from the viewer counts as not currently hired. (JSON for HireStatusFilterInput, e.g. {\"accounts\":[\"<id>\"],\"status\":\"CURRENTLY_HIRED\"}; status: CURRENTLY_HIRED | NOT_CURRENTLY_HIRED)")
+	cmd.Flags().StringSlice("business-setup", nil, "Supply a list of business entities to filter workers by. Only matches workers whose business entity the viewer can read, as on 'Worker.primaryBusinessEntity'. [COMMON, NO_SETUP, PERSONAL, AU_LTD, AU_SOLE_TRADER, DE_FREELANCER, DE_TRADESPERSON, DE_ENTREPRENEURIAL, DE_LTD, NL_LTD, NL_SOLE_TRADER, NL_GENERAL_PARTNERSHIP, NL_PROFESSIONAL_PARTNERSHIP, B_INCOME, FR_LTD, FR_SOLE_TRADER, IE_LTD, IE_SOLE_TRADER, SG_LTD, SG_SOLE_TRADER, LTD, SOLE_TRADER, UMBRELLA]")
 	cmd.Flags().StringSlice("external-identifiers", nil, "Only show trusted contacts with the specified external identifier.")
 	cmd.Flags().String("custom-fields", "", "Filter by custom fields attached to the TC's. Freetext CF's work by fuzzy search in the text. Single select works as inclusive or filters. That is you can chain multiple single select filters in the array to filter by many different CF selected options. This can similarly be done with freetext CF's. (JSON for [CustomFieldTypeValueInput!], e.g. [{\"boolean\":{...},\"date\":{...},\"fileUpload\":{...},\"freeText\":{...},\"multiSelect\":{...},\"singleSelect\":{...}}])")
 	cmd.Flags().String("order-by", "", "Supply a list of column/order pairs for sorting, ordering will be applied in the provided order. (JSON for [TrustedContactOrderByClauseInput!], e.g. [{\"field\":\"WORKER_NAME\",\"order\":\"ASC\"}]; field: WORKER_NAME | WORKER_JOBS_COUNT | WORKER_MARKET | WORKER_COUNTRY | WORKER_BUSINESS_SETUP | WORKER_COMPANY_NAME | WORKER_DATE_ADDED | WORKER_STATUS_UPDATED | WORKER_RTW_VERIFICATION | COMPLIANCE_UPDATED_AT; order: ASC | DESC)")
 	cmd.Flags().String("created-at-date-range", "", "Filter trusted contacts by the date they were created. (JSON for DateRangeInput, e.g. {\"from\":\"2024-01-01\",\"to\":\"2024-01-01\"})")
-	cmd.Flags().String("verified-worker-review", "", "Filter contacts by their VerifiedWorkerCompliance review state. (JSON for VerifiedWorkerReviewFilterInput, e.g. {\"status\":\"INCOMPLETE\",\"updatedBy\":[\"<id>\"]}; status: INCOMPLETE | READY_TO_REVIEW | CHANGES_REQUESTED | CLEARED)")
+	cmd.Flags().String("verified-worker-review", "", "Filter contacts by their VerifiedWorkerCompliance review state. Only matches contacts of companies where the viewer can view the compliance tracker. (JSON for VerifiedWorkerReviewFilterInput, e.g. {\"status\":\"INCOMPLETE\",\"updatedBy\":[\"<id>\"]}; status: INCOMPLETE | READY_TO_REVIEW | CHANGES_REQUESTED | CLEARED)")
 
 	cmd.RegisterFlagCompletionFunc("origin", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"INVITED", "ADDED"}, cobra.ShellCompDirectiveNoFileComp
