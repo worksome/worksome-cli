@@ -580,8 +580,10 @@ type Classification struct {
 	IsClassificationActionRequired bool `json:"isClassificationActionRequired"`
 	// Whether the end client has completed their classification input (always true for non-supplier hires)
 	EndClientInputComplete bool `json:"endClientInputComplete"`
-	// Whether every answer needed to produce a classification result has been given.
+	// Whether a classification result can be created for the hire. This takes every answer, and nothing else on the hire in the way. When false, 'resultBlockedReason' says why.
 	CanCreateResult bool `json:"canCreateResult"`
+	// **Experimental.** Why a classification result cannot be created for the hire yet. Null when 'canCreateResult' is true, and for viewers who may not read the compliance of the hire, such as a staffing agency that only referred the worker.
+	ResultBlockedReason *ClassificationResultBlockedReason `json:"resultBlockedReason,omitempty"`
 	// Whether any answer on record is "Don't know". Unanswered questions do not count.
 	HasDontKnowAnswers bool `json:"hasDontKnowAnswers"`
 	// The date and time the classification was created.
@@ -644,6 +646,18 @@ type Client struct {
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 }
 
+// ClientJobPayItemPrice — **Experimental.** The client's own price of a pay item on an MSP's copy of its job.
+type ClientJobPayItemPrice struct {
+	// The pay item.
+	PayItem *AssignedPayItem `json:"payItem"`
+	// The client's price of a flat or per-unit pay item, in major units (such as dollars, not cents). Absent for percentage pay items, when the client has set no price, and once the client stops sharing its job with the MSP.
+	Amount *float64 `json:"amount,omitempty"`
+	// The client's percentage of a percentage pay item: 20 is 20%. Absent for flat and per-unit pay items, and when the client has set no percentage.
+	Percentage *float64 `json:"percentage,omitempty"`
+	// The currency of the amount. Absent when there is no amount.
+	Currency *Currency `json:"currency,omitempty"`
+}
+
 // ClientPayItemPrice — **Experimental.** What the worker is paid and the client pays for a pay item. The prices are per unit of the pay item, or for a percentage pay item per unit of what its percentage is taken of, in the bid's currency and in major units (such as dollars, not cents).
 type ClientPayItemPrice struct {
 	// The pay item.
@@ -676,6 +690,8 @@ type Company struct {
 	ActiveHiresCount *int `json:"activeHiresCount,omitempty"`
 	// Whether the authenticated user can switch to this company, for example from an organisation's division list
 	ViewerCanSwitchTo bool `json:"viewerCanSwitchTo"`
+	// **Experimental.** Whether the viewer may save a reminder's message as the company's default, with 'saveAsDefaultMessage' on 'remindWorkersToBill'.
+	ViewerCanSaveDefaultReminderMessage bool `json:"viewerCanSaveDefaultReminderMessage"`
 	// The company full invite url.
 	ContactInviteUrl *string `json:"contactInviteUrl,omitempty"`
 	// The personal invite URL for the authenticated user. This link allows auto-approval to the company's Talent Pool.
@@ -686,19 +702,19 @@ type Company struct {
 	Address *Address `json:"address,omitempty"`
 	// The user who owns the company account. Visible to the company's own members and to its suppliers.
 	Owner *User `json:"owner,omitempty"`
-	// The company's primary business entity, which carries its registration number.
+	// The company's primary business entity, which carries its registration number. Null for viewers who neither belong to the company nor work with it, such as a worker hired through a managed service provider reading the end client.
 	PrimaryBusinessEntity *BusinessEntity `json:"primaryBusinessEntity,omitempty"`
-	// If the account has active webhooks.
+	// If the account has active webhooks. Always false for viewers who are not members of the company.
 	HasActiveWebhooks bool `json:"hasActiveWebhooks"`
-	// If the account has multiple business entities.
+	// If the account has multiple business entities. Always false for viewers who are not members of the company.
 	HasMultipleBusinessEntities bool `json:"hasMultipleBusinessEntities"`
 	// All engagement type setups that the company has ever used when engaging with workers.
 	UsedEngagementTypeSetups []EngagementTypeSetup `json:"usedEngagementTypeSetups"`
-	// An identifier associated with the company from an external system.
+	// An identifier associated with the company from an external system. Null for viewers other than the company's members and its suppliers.
 	ExternalIdentifier *string `json:"externalIdentifier,omitempty"`
-	// Whether staffing agency relationships can be individually configured as managed or referral. When true, each SA relationship can override the company default (staffingAgencyManagesWorker). When false, the company default applies uniformly to all SA relationships.
+	// Whether staffing agency relationships can be individually configured as managed or referral. When true, each SA relationship can override the company default (staffingAgencyManagesWorker). When false, the company default applies uniformly to all SA relationships. Always false for viewers other than the company's members, its suppliers and the staffing agencies it engages directly.
 	RecruiterManagesMixedMode bool `json:"recruiterManagesMixedMode"`
-	// Whether referral staffing agencies' referral fees for this company's jobs are handled in Worksome. When false, referral fees are handled outside Worksome, so none can be set on staffing agency relationships, candidate submissions or hires.
+	// Whether referral staffing agencies' referral fees for this company's jobs are handled in Worksome. When false, referral fees are handled outside Worksome, so none can be set on staffing agency relationships, candidate submissions or hires. Always true, the platform default, for viewers other than the company's members, its suppliers and the staffing agencies it engages directly.
 	ReferralFeesAllowed bool `json:"referralFeesAllowed"`
 	// **Experimental.** The rate card band that applies to a job this company has not saved yet, such as a new brief on the direct-hire page. Readable only by the company itself. Anyone else reads null.
 	RateCardBand *RateCardBand `json:"rateCardBand,omitempty"`
@@ -1095,8 +1111,10 @@ type Contract struct {
 	PurchaseOrderNumber *string `json:"purchaseOrderNumber,omitempty"`
 	// The company's Central Virksomhed (Company) Registration (CVR) number. For more information, visit: https://datacvr.virk.dk
 	CompanyCvr *string `json:"companyCvr,omitempty"`
-	// A signed URL to download the PDF of the contract. It is 'null' when no PDF is stored for the contract. The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in external systems: download the document and store it in your own system. Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner. On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors.
+	// A signed URL to download the PDF of the contract. It is 'null' when no PDF is stored for the contract. The PDF is made after a contract is saved or accepted, so the URL is 'null' until it is ready. 'pdfStatus' tells whether the PDF is on its way. The hire's 'updatedAt' changes when the PDF is stored. The URL is valid for one hour after it is issued and needs no API token to fetch. It cannot be used for saving in external systems: download the document and store it in your own system. Null for viewers other than the hire's company, staffing agency, supplier, worker and employer-of-record partner. On a mirrored hire the worker counts for the supplier hire only, never for the client hire it mirrors. While a change to an offer waits for the client's approval, the worker, or a supplier managing the worker, gets the PDF from before the change, or 'null' when there is none.
 	PdfUrl *string `json:"pdfUrl,omitempty"`
+	// **Experimental.** Whether the PDF of the contract is being made or could not be made. It is 'null' when nothing is outstanding: 'pdfUrl' then has the PDF, or the contract has none. Null for the same viewers as 'pdfUrl', and for the worker, or a supplier managing the worker, while the offer, or a change to it, waits for the client's approval.
+	PdfStatus *ContractPdfStatus `json:"pdfStatus,omitempty"`
 	// The method of payment over the specified term.
 	PaymentTermMethod PaymentTermMethod `json:"paymentTermMethod"`
 	// The term that the payment will be made within, in days. Example 'paymentTerm: 10' means Worksome will pay the worker's approved payment requests within 10 days.
@@ -1263,7 +1281,7 @@ type CustomField struct {
 	Settings *CustomFieldSettings `json:"settings"`
 	// To which people should the custom field be visible to.
 	Visibility CustomFieldVisibility `json:"visibility"`
-	// The custom field related values which were applied on an entity. Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided. Values on hires, jobs and contracts of the viewer's companies that their team role does not read are left out.
+	// The custom field related values which were applied on an entity. Members of the account that owns the field see every value. Other viewers see only the values their own accounts provided. Values on records of the viewer's companies that their team role does not read, such as hires, jobs, trusted contacts and staffing agencies, are left out.
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 	// Whether the field has been applied to an entity supporting custom fields.
 	IsUsedInFieldValues bool `json:"isUsedInFieldValues"`
@@ -1345,8 +1363,8 @@ type CustomFieldValue struct {
 	Account *Account `json:"account"`
 	// The user who created the field value. Null when the user is outside the viewer's accounts and the record's company.
 	User *User `json:"user,omitempty"`
-	// The entity to which the custom field value is applying to.
-	AppliesTo *SupportsCustomFieldValue `json:"appliesTo"`
+	// The entity to which the custom field value is applying to. Null when the viewer cannot read that entity itself, such as a worker reading their value on a client's trusted contact, or when the entity was deleted or is not one of the listed types.
+	AppliesTo *SupportsCustomFieldValue `json:"appliesTo,omitempty"`
 	// The field that the field value is valid for.
 	CustomField *CustomField `json:"customField"`
 	// The field option which was applied for that field to the entity supporting custom fields. This will be present for a single-select field type.
@@ -1359,6 +1377,38 @@ type CustomFieldValue struct {
 	File *File `json:"file,omitempty"`
 	// The AI check of the file, as it stands for the record it is attached to. Null unless the field checks its documents and this file has been checked.
 	DocumentCheck *DocumentCheck `json:"documentCheck,omitempty"`
+}
+
+// CustomTeamRole — **Experimental.** A team role a company or organization defined itself: a name for a set of permissions.
+type CustomTeamRole struct {
+	// The ID of the role.
+	Id string `json:"id"`
+	// The company the role belongs to. Absent when an organization shares the role with its companies.
+	Company *Company `json:"company,omitempty"`
+	// **Experimental.** The organization that shares the role with its companies. Absent when the role belongs to one company.
+	Organisation *Organisation `json:"organisation,omitempty"`
+	// The name of the role.
+	Name string `json:"name"`
+	// What the role is for. Absent when none was given.
+	Description *string `json:"description,omitempty"`
+	// What someone with the role can do.
+	Permissions []TeamPermission `json:"permissions"`
+	// How many people have the role, pending invites included. A shared role counts the people in every company of the organization. Absent when the viewer cannot change the role.
+	MembersCount *int `json:"membersCount,omitempty"`
+	// **Experimental.** Whether the viewer can change and delete the role. False for a role that the company only uses because its organization shares it.
+	ViewerCanUpdate bool `json:"viewerCanUpdate"`
+	// When the role was created.
+	CreatedAt string `json:"createdAt"`
+	// When the role was last changed.
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// CustomTeamRolePaginator — A paginated list of CustomTeamRole items.
+type CustomTeamRolePaginator struct {
+	// Pagination information about the list of items.
+	PaginatorInfo *PaginatorInfo `json:"paginatorInfo"`
+	// A list of CustomTeamRole items.
+	Data []*CustomTeamRole `json:"data"`
 }
 
 // CustomTimesheetFileRejection — Why a whole timesheet file was refused.
@@ -1663,16 +1713,22 @@ type ExpensePaginator struct {
 type ExpenseReport struct {
 	// The ID of the expense report.
 	Id string `json:"id"`
+	// **Experimental.** The unique reference for the expense report.
+	Number int `json:"number"`
 	// The title of the expense report.
 	Title *string `json:"title,omitempty"`
 	// The description of the expense report.
 	Description *string `json:"description,omitempty"`
-	// The total of the expense report.
+	// The total of the expense report, in minor units (cents).
 	Total float64 `json:"total"`
 	// Whether the expense report is a draft.
 	IsDraft bool `json:"isDraft"`
 	// The date and time that the expense report was created.
 	CreatedAt *string `json:"createdAt,omitempty"`
+	// **Experimental.** The hire the expense report is for, if any.
+	Hire *Hire `json:"hire,omitempty"`
+	// **Experimental.** The payment request the expense report is attached to, if any.
+	PaymentRequest *PaymentRequest `json:"paymentRequest,omitempty"`
 	// The expenses on the expense report.
 	Expenses ExpensePaginator `json:"expenses"`
 }
@@ -1769,6 +1825,16 @@ type Hire struct {
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 	// The unique reference for the hire.
 	Number string `json:"number"`
+	// **Experimental.** Whether the worker charges VAT on the hire, so expenses and payment requests are entered excluding VAT. False when the worker has deleted their account.
+	WorkerChargesVat bool `json:"workerChargesVat"`
+	// **Experimental.** The companies whose expense custom fields apply to the hire: the hire's company and, for a hire supplied to a client through a managed service provider, that client.
+	CustomFieldProviderCompanies []*Company `json:"customFieldProviderCompanies"`
+	// **Experimental.** The market of the hire, which decides the Worksome entity and taxes that apply.
+	Market MarketCode `json:"market"`
+	// **Experimental.** The fee Worksome charges the worker, as a fraction of the payment request amount, e.g. 0.05 for 5%. Only resolved for viewers on the hire's company, its worker, and the staffing agency that manages the worker's billing. This is only for internal use within the Worksome platform.
+	WorkerFee *float64 `json:"workerFee,omitempty"`
+	// **Experimental.** Whether the worker is paid through payroll on the hire.
+	UsesPayroll bool `json:"usesPayroll"`
 	// The date the worker last submitted a payment request for this hire. Null if no payment request has ever been submitted.
 	LastPaymentRequestDate *string `json:"lastPaymentRequestDate,omitempty"`
 	// The latest contract, not necessarily the active one. The latest contract could for example be a draft, if one of the parties wanted to make changes to the currently active contract. see 'hire.activeContract' for the current active one. The worker, and a staffing agency or MSP company managing the worker, do not see a draft while the client's approval is pending; they get the active contract instead, or the draft as it was before the change when the hire has no active contract yet.
@@ -1791,7 +1857,7 @@ type Hire struct {
 	ContractForDate *Contract `json:"contractForDate,omitempty"`
 	// Whether a payment request on this hire must cover exactly one of paymentRequestPeriods instead of free dates. Milestone payment requests, payment requests for imported timesheets and days before paymentRequestPeriodsStartDate are exempt. When true and the list is empty, no period can be picked yet.
 	RequiresPaymentRequestPeriods bool `json:"requiresPaymentRequestPeriods"`
-	// The periods a payment request on this hire can cover, newest first: one or more ISO 8601 weeks, Monday to Sunday, or a calendar month, from the contract's first period, or the one paymentRequestPeriodsStartDate falls in, up to and including the current period. A period is cut at the contract's start and end, at paymentRequestPeriodsStartDate, at rate changes and at the start of a billing period of either side. Empty when requiresPaymentRequestPeriods is false.
+	// The periods a payment request on this hire can cover, newest first: one or more ISO 8601 weeks, Monday to Sunday, or a calendar month, from the contract's first period, or the one paymentRequestPeriodsStartDate falls in, up to and including the current period. A period is cut at the contract's start and end, at paymentRequestPeriodsStartDate, at rate changes, at the start of a billing period of either side, after the last day that can be billed while a contract change waits for signature, and before and after a payment request that bills only a part of it. Empty when requiresPaymentRequestPeriods is false.
 	PaymentRequestPeriods []*PaymentRequestPeriod `json:"paymentRequestPeriods"`
 	// The first day a payment request on this hire must cover one of paymentRequestPeriods, when that rule starts after the contract does. Days before it are billed with free dates. Null when the rule applies from the contract's start, or when requiresPaymentRequestPeriods is false.
 	PaymentRequestPeriodsStartDate *string `json:"paymentRequestPeriodsStartDate,omitempty"`
@@ -1955,6 +2021,8 @@ type Hire struct {
 	Contracts ContractPaginator `json:"contracts"`
 	// The payment requests created on the hire.
 	PaymentRequests PaymentRequestPaginator `json:"paymentRequests"`
+	// **Experimental.** The expense reports whose own hire is this hire. 'Query.expenseReports' with 'hires' also finds reports without a hire through their payment request. The worker sees their own reports unless a staffing agency manages their billing on the hire; that staffing agency sees them instead.
+	ExpenseReports ExpenseReportPaginator `json:"expenseReports"`
 	// The milestones for the hire.
 	Milestones MilestonePaginator `json:"milestones"`
 	// The approval flows that requested approval of this hire, a change to its contract or its classification. Each flow is listed once. Only flows whose request the authenticated user may read, as in the 'approvalApprovables' query.
@@ -2289,6 +2357,8 @@ type Job struct {
 	EndClient *Company `json:"endClient,omitempty"`
 	// **Experimental.** The pay items this job offers, with their prices. Readable only by the client company owning the job, and by the MSP managing it; on an MSP's copy, only by that MSP. On a client's own job, also by a staffing agency with an active share of the job, which reads the job's rate there. Anyone else reads an empty list.
 	PayItems []*PayItemAssignment `json:"payItems"`
+	// **Experimental.** On an MSP's copy of a client job, the client's own price of each pay item the copy offers or can offer: the client job's, or the catalogue's for a pay item the client job does not offer. A percentage the client job leaves empty is the catalogue's too. The copy itself stores no prices, and staffing agencies set their own price of a flat or per-unit pay item. Empty for any other job, and while the client has pay items switched off. Readable only by the MSP that owns the copy. Anyone else reads an empty list.
+	ClientJobPayItemPrices []*ClientJobPayItemPrice `json:"clientJobPayItemPrices"`
 	// **Experimental.** The pay items this job can offer. On an MSP's copy of a client job, these are the client's. The list is empty once the client job is deleted, and holds only the pay items the copy already has once the client stops sharing the job with the MSP. It is also empty while the client has pay items switched off. Readable only by the client company owning the job, and by the MSP managing it; on an MSP's copy, only by that MSP. Anyone else reads an empty list.
 	OfferablePayItems []*PayItem `json:"offerablePayItems"`
 	// **Experimental.** The pay items a submission of candidates to this job must price, one price per candidate for each, beside the rate: the pay items the job offers, whoever submits. An MSP's copy of a client job in another currency than the client job takes none. Without the job's prices. Readable only by a supplier with an active share of the job. Anyone else reads an empty list.
@@ -2952,6 +3022,8 @@ type PaymentRequest struct {
 	Timesheet *Timesheet `json:"timesheet,omitempty"`
 	// The legacy timesheet attached to the payment request. This is only for internal use within the Worksome platform.
 	LegacyTimesheet *LegacyTimesheet `json:"legacyTimesheet,omitempty"`
+	// **Experimental.** The legacy timesheet as it was entered: spreadsheet rows as JSON, or text. This is only for internal use within the Worksome platform.
+	LegacyTimesheetData *string `json:"legacyTimesheetData,omitempty"`
 	// An external identifier for the payment request, used to reference it in external systems.
 	ExternalIdentifier *string `json:"externalIdentifier,omitempty"`
 	// The source payment request this record was derived from. Only resolved for viewers on the company of the source payment request.
@@ -2962,6 +3034,20 @@ type PaymentRequest struct {
 	IsAwaitingClientApproval bool `json:"isAwaitingClientApproval"`
 	// The fees associated with this payment request. Empty for viewers other than the company, the staffing agency and the supplier company of the payment request.
 	Fees []*Fee `json:"fees"`
+	// **Experimental.** Whether the payment request can still be edited: it is not approved, rejected or cancelled, and neither is the client-side payment request derived from it.
+	CanBeEdited bool `json:"canBeEdited"`
+	// **Experimental.** Whether one of the viewer's accounts may create and edit payment requests on the hire of this payment request.
+	ViewerCanManage bool `json:"viewerCanManage"`
+	// **Experimental.** The invoices the viewer issued or received for this payment request when it is paid outside Worksome.
+	Invoices []*Invoice `json:"invoices"`
+	// **Experimental.** The progress of the payment request towards the worker being paid, as it is shown to the worker. Empty for viewers other than the worker and whoever fills in the payment request. This is only for internal use within the Worksome platform.
+	Timeline []*PaymentRequestTimelineStep `json:"timeline"`
+	// **Experimental.** The tax lines added to the payment request.
+	TaxLines []*PaymentRequestTaxLine `json:"taxLines"`
+	// **Experimental.** Whether a timesheet (see 'PaymentRequest.timesheet') is attached to the payment request.
+	HasTimesheet bool `json:"hasTimesheet"`
+	// **Experimental.** Whether a legacy timesheet, or a file with the hours worked, is attached to the payment request.
+	HasLegacyTimesheet bool `json:"hasLegacyTimesheet"`
 	// **Experimental.** The pay items charged on this payment request, in the order they were added, as they were entered: the quantity of each pay item and what it adds. A percentage pay item's price is its percentage of a base amount. 'lines' shows how the total is made up. Readable by everyone who can read the payment request.
 	PayItems []*PaymentRequestPayItem `json:"payItems"`
 	// **Experimental.** The lines that make up the payment request's total. The amounts add up to 'billedAmount' when that total was worked out from the time and the rate. They can differ when only the rate was changed afterwards, or on a daily rate with weekly overtime. - The standard line holds the standard time at the rate: the time worked, less the time of the lines that  pay at their full rate and less the overtime. For a payment request on a fixed or monthly rate or entered  as an amount it is a quantity of 1 at what the other lines leave of the total. - An overtime line holds the overtime at one hourly rate and rate multiplier, in hours, at that hourly  rate times the multiplier. Its amount is the overtime as charged, which can differ from quantity times  rate by rounding. - A pay item line holds a pay item as it was charged: its quantity at its price. A percentage pay item's  price is its percentage of the base amount the line shows. A line that pays at its full rate takes its  time off the standard line; a line paid on top is on the hours of the standard line, or of the pay item  it applies to. On a client's copy of a staffing agency's payment request, overtime hours are on the standard line at the client's rate. Readable by everyone who can read the payment request.
@@ -3072,6 +3158,30 @@ type PaymentRequestPeriod struct {
 	StartDate string `json:"startDate"`
 	// The last day of the period.
 	EndDate string `json:"endDate"`
+}
+
+// PaymentRequestTaxLine — **Experimental.** A tax line on a payment request.
+type PaymentRequestTaxLine struct {
+	// **Experimental.** The terminology for the tax line.
+	Terminology string `json:"terminology"`
+	// **Experimental.** The rate of tax, as a percentage.
+	Rate float64 `json:"rate"`
+}
+
+// PaymentRequestTimelineStep — **Experimental.** A step towards the worker being paid for a payment request.
+type PaymentRequestTimelineStep struct {
+	// **Experimental.** The name of the step.
+	Name string `json:"name"`
+	// **Experimental.** A description of the step.
+	Description string `json:"description"`
+	// **Experimental.** The date the step was reached, formatted for display.
+	Date *string `json:"date,omitempty"`
+	// **Experimental.** Whether the step has been reached.
+	Completed bool `json:"completed"`
+	// **Experimental.** Whether the step failed, such as a rejected or cancelled payment request.
+	Failed bool `json:"failed"`
+	// **Experimental.** Whether the step is overdue.
+	Overdue bool `json:"overdue"`
 }
 
 // PitchPayItemPercentage — **Experimental.** The percentage the client has set for a percentage pay item of a job.
@@ -3437,6 +3547,18 @@ type TagPaginator struct {
 	Data []*Tag `json:"data"`
 }
 
+// TeamPermissionOption — **Experimental.** A permission a custom team role can include.
+type TeamPermissionOption struct {
+	// The permission.
+	Permission TeamPermission `json:"permission"`
+	// What the permission lets someone do, in the user's language. For display only: the text can change.
+	Label string `json:"label"`
+	// The part of the platform the permission belongs to.
+	Group TeamPermissionGroup `json:"group"`
+	// The name of the group, in the user's language. For display only: the text can change.
+	GroupLabel string `json:"groupLabel"`
+}
+
 // TemporaryFileUploadResponse — The details for a temporary file upload.
 type TemporaryFileUploadResponse struct {
 	// The ID of the temporary file.
@@ -3703,8 +3825,8 @@ type TrustedContactWorkerReview struct {
 
 // UpdateWorkerCustomFieldValuesPayload — The payload returned after updating custom field values as a worker.
 type UpdateWorkerCustomFieldValuesPayload struct {
-	// The updated fieldable entity.
-	Fieldable *SupportsCustomFieldValue `json:"fieldable"`
+	// The updated fieldable entity. Null when the viewer can fill in its custom fields but cannot read the entity itself, such as a worker updating a client's trusted contact. 'customFieldValues' holds the result in every case.
+	Fieldable *SupportsCustomFieldValue `json:"fieldable,omitempty"`
 	// The updated field values.
 	CustomFieldValues []*CustomFieldValue `json:"customFieldValues"`
 }
